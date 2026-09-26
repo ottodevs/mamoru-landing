@@ -64,7 +64,10 @@ describe("addresses", () => {
 describe("ops gate", () => {
   test("allowlist is exact and case-insensitive", () => {
     expect(isAllowed("owner3@example.com")).toBe(true);
+    expect(isAllowed("owner@example.com")).toBe(true);
     expect(isAllowed("member@example.com ")).toBe(true);
+    expect(isAllowed("member3@example.com")).toBe(true);
+    expect(isAllowed("member2@example.com")).toBe(true);
     expect(isAllowed("owner2@example.com")).toBe(false);
     expect(isAllowed("someone@example.com")).toBe(false);
     expect(isAllowed("")).toBe(false);
