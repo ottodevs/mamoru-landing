@@ -96,10 +96,11 @@ export function ownersSection(load: OwnerLoad, held: ReadonlyMap<string, Held>, 
   const head = `<header class="pg-head"><h1>Signing methods</h1><div class="asof">As of <time datetime="${esc(r.asOf)}">${esc(when(r.asOf))}</time>${refresh}</div></header>`;
   const headline = `<p class="rg-lead"><b class="${sum.below ? "rg-bad" : ""}">${sum.below} of ${sum.deployed} account${sum.deployed === 1 ? "" : "s"} below the minimum</b>: on every chain its Safe is deployed on, an account needs two signers, or one signer and one recovery method.${sum.unread ? ` ${sum.unread} account-chain pair${sum.unread === 1 ? " was" : "s were"} not read.` : ""}${sum.testBelow ? ` Test accounts below it, not counted: ${sum.testBelow}.` : ""}</p>`;
   const notes = `<p class="rg-lead">Read from each Safe (owners, threshold, modules) on ${OWNER_CHAINS.map((c) => c.name).join(" and ")}, beside the signers D1 records. Kept for an hour; a refresh is accepted every ${Math.round((until - load.storedAt) / 60_000)} minutes.${cooling ? ` Next refresh from ${esc(when(new Date(until).toISOString()))}.` : ""}</p>`;
+  const cut = r.truncated ? `<div class="notice bad" role="status"><p>${esc(`Incomplete: only the oldest ${r.truncated.cap.toLocaleString("en-US")} accounts in D1 were read. The count above leaves out every newer one.`)}</p></div>` : "";
   const notice = load.refusedUntil ? `<div class="notice" role="status"><p>${esc(`Not refreshed: the last reading is under ${Math.round((until - load.storedAt) / 60_000)} minutes old. Next refresh from ${when(new Date(load.refusedUntil).toISOString())}.`)}</p></div>` : "";
   const lines = sortLines(r.lines, held);
   const table = lines.length
     ? `<div class="rg-scroll"><table class="ledger"><thead><tr><th>Account</th><th>Chain</th><th>State</th><th>Methods</th><th>Held</th><th>Owners on chain</th><th>Threshold</th><th>Signers in D1</th></tr></thead><tbody>${lines.map((l) => row(l, held)).join("")}</tbody></table></div>`
     : `<p class="rg-empty">No account to read.</p>`;
-  return { section: "owners", title: "Signing methods", html: `${head}${notice}${headline}${notes}${table}` };
+  return { section: "owners", title: "Signing methods", html: `${head}${notice}${cut}${headline}${notes}${table}` };
 }

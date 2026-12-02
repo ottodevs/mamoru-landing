@@ -5,7 +5,10 @@
  * them beside the signer rows D1 holds (`accounts.owners_json`).
  *
  * Cost: owners change rarely, so a reading is kept for an hour (KV, plus a per-isolate copy) and a manual refresh is
- * refused within REFRESH_MIN_MS of the last reading, on the Worker whatever the page shows.
+ * refused within REFRESH_MIN_MS of the last reading, on the Worker whatever the page shows. KV is not atomic and takes
+ * up to a minute to show a write elsewhere, so the bound is one refresh per isolate per REFRESH_MIN_MS (the per-isolate
+ * copy and the shared in-flight computation hold it), behind the allowlisted /ops gate. One refresh is about two
+ * eth_calls per chain per 60 accounts, so even that bound costs little.
  *
  * Trust: the configured RPCs first; a public RPC's answer counts only when a second public host gave the same one
  * (rpc-pool.ts `readPooled`). A failed read is "not read", never "no owners". No URL is ever logged or rendered.
@@ -105,6 +108,25 @@ export function parseOwnerAggregate(addresses: readonly string[], returnData: `0
   });
 }
 
+/** eth_getCode of each address at latest, one JSON-RPC batch. Throws when the answer is not one string per address. */
+export async function getCodes(url: string, addresses: readonly string[], fetchFn: OutsideFetch): Promise<string[]> {
+  const res = await fetchFn(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(addresses.map((a, id) => ({ jsonrpc: "2.0", id, method: "eth_getCode", params: [a, "latest"] }))),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`batch ${res.status}`);
+  const body = (await res.json()) as unknown;
+  if (!Array.isArray(body)) throw new Error("batch answer not a list");
+  const byId = new Map<number, unknown>(body.map((b: { id?: unknown; result?: unknown }) => [Number(b?.id), b?.result]));
+  return addresses.map((_, id) => {
+    const code = byId.get(id);
+    if (typeof code !== "string" || !/^0x[0-9a-fA-F]*$/.test(code)) throw new Error("batch answer without code");
+    return code.toLowerCase();
+  });
+}
+
 const readKey = (r: SafeRead): string => (r.kind === "none" ? "none" : `${r.owners.join(",")}|${r.threshold}|${r.modules.join(",")}|${r.moreModules}`);
 
 /** Reads every address on one chain. Map keyed by lowercase address; absent = not read. Never throws. */
@@ -128,7 +150,22 @@ export async function readSafes(
   const read = readPooled(
     chunks,
     { own, public: pub, phaseMs: PHASE_MS, wave: WAVE, publicHosts: PUBLIC_PER_RUN },
-    { ask: async (url, which) => parseOwnerAggregate(which, await rpcCall(url, MULTICALL3, ownerCallData(which), fetchFn)), key: readKey },
+    {
+      ask: async (url, which) => {
+        const got = parseOwnerAggregate(which, await rpcCall(url, MULTICALL3, ownerCallData(which), fetchFn));
+        // Empty answers alone do not prove there is no code (a proxy over a missing implementation answers the same):
+        // the same RPC confirms with eth_getCode, one batch for all of them; code there, or no answer, is "not read".
+        const empty = got.flatMap((r, i) => (r?.kind === "none" ? [i] : []));
+        if (empty.length) {
+          const codes = await getCodes(url, empty.map((i) => which[i]), fetchFn).catch(() => null);
+          empty.forEach((i, k) => {
+            if (codes?.[k] !== "0x") got[i] = null;
+          });
+        }
+        return got;
+      },
+      key: readKey,
+    },
     new RunHealth(own),
     out,
   ).catch(() => undefined);
@@ -159,8 +196,9 @@ export interface SignerRow {
   is_test: number;
 }
 
-export async function fetchSignerRows(db: D1Db): Promise<SignerRow[]> {
-  const q = (cols: string) => db.prepare(`SELECT ${cols} FROM accounts ORDER BY created_at ASC LIMIT ?`).bind(ROW_CAP);
+/** Rows of D1 `accounts`, oldest first, at most `cap` + 1 (one more than the cap says the list was cut). */
+export async function fetchSignerRows(db: D1Db, cap = ROW_CAP): Promise<SignerRow[]> {
+  const q = (cols: string) => db.prepare(`SELECT ${cols} FROM accounts ORDER BY created_at ASC LIMIT ?`).bind(cap + 1);
   try {
     return (await q("account_key, user_id, chain_id, address, owners_json, env, is_test").all<SignerRow>()).results;
   } catch {
@@ -196,13 +234,16 @@ export interface OwnerLine {
 export interface OwnerReading {
   asOf: string;
   lines: OwnerLine[];
+  /** Set when D1 held more accounts than one reading covers: the oldest `cap` were read, the rest were not. */
+  truncated?: { cap: number };
   /** Per chain: addresses asked and answered. */
   chains: { chainId: number; asked: number; answered: number }[];
 }
 
 /**
  * Every D1 row on its own chain, plus each account's address on the other chains where a Safe is found there without a
- * D1 row (deployed, so the invariant applies). An address with no code and no D1 row on a chain is not listed.
+ * D1 row (deployed, so the invariant applies) or that chain did not answer for it. An address with no code and no D1
+ * row on a chain is not listed.
  */
 export function buildLines(rows: readonly SignerRow[], reads: ReadonlyMap<number, ReadonlyMap<string, SafeRead>>, chains: readonly OwnerChain[] = OWNER_CHAINS): OwnerLine[] {
   const lines: OwnerLine[] = [];
@@ -217,9 +258,10 @@ export function buildLines(rows: readonly SignerRow[], reads: ReadonlyMap<number
       const at = `${c.chainId}:${a}`;
       if (onChain.has(at) || seen.has(at)) continue;
       const read = reads.get(c.chainId)?.get(a);
-      if (read?.kind !== "safe") continue;
+      // Confirmed no code: not listed. Not read: listed as such, since a deployed Safe there could be below the minimum.
+      if (read?.kind === "none") continue;
       seen.add(at);
-      lines.push({ accountKey: r.account_key, env: r.env, isTest: r.is_test === 1, chainId: c.chainId, address: a, d1: null, chain: read });
+      lines.push({ accountKey: r.account_key, env: r.env, isTest: r.is_test === 1, chainId: c.chainId, address: a, d1: null, ...(read ? { chain: read } : {}) });
     }
   }
   return lines;
@@ -231,8 +273,9 @@ export interface OwnerSources {
   fetchFn?: OutsideFetch;
 }
 
-export async function computeOwnerReading(src: OwnerSources, now = Date.now()): Promise<OwnerReading> {
-  const rows = src.db ? await fetchSignerRows(src.db) : [];
+export async function computeOwnerReading(src: OwnerSources, now = Date.now(), cap = ROW_CAP): Promise<OwnerReading> {
+  const all = src.db ? await fetchSignerRows(src.db, cap) : [];
+  const rows = all.slice(0, cap);
   const addresses = [...new Set(rows.map((r) => lower(r.address)))];
   const reads = new Map<number, Map<string, SafeRead>>();
   await Promise.all(
@@ -243,6 +286,7 @@ export async function computeOwnerReading(src: OwnerSources, now = Date.now()): 
   return {
     asOf: new Date(now).toISOString(),
     lines: buildLines(rows, reads),
+    ...(all.length > cap ? { truncated: { cap } } : {}),
     chains: OWNER_CHAINS.map((c) => ({ chainId: c.chainId, asked: addresses.length, answered: reads.get(c.chainId)?.size ?? 0 })),
   };
 }

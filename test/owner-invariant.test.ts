@@ -4,6 +4,7 @@ import { lineState, ownersSection, sortLines, summarize } from "../src/ops-owner
 import {
   buildLines,
   clearOwnerCache,
+  computeOwnerReading,
   loadOwnerReading,
   methodsOf,
   OWNER_FRESH_MS,
@@ -104,10 +105,21 @@ describe("buildLines", () => {
     ]);
   });
 
-  test("an address the chain did not answer is 'not read', never 'no owners'", () => {
-    const [l] = buildLines([row({})], new Map());
-    expect(l.chain).toBeUndefined();
-    expect(lineState(l)).toBe("unread");
+  test("an address a chain did not answer is 'not read', never 'no owners', on its own chain and on the others", () => {
+    const lines = buildLines([row({})], new Map([[8453, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER])]])]]));
+    expect(lines.map((l) => [l.chainId, lineState(l)])).toEqual([[8453, "below"], [143, "unread"]]);
+    const none = buildLines([row({})], new Map());
+    expect(none.map((l) => [l.chainId, l.d1 === null, lineState(l)])).toEqual([[8453, false, "unread"], [143, true, "unread"]]);
+  });
+
+  test("more D1 rows than one reading covers: the reading says it was cut", async () => {
+    const rows = [row({}), row({ account_key: "bbbbbbbb-0000", address: B })];
+    let bound = 0;
+    const db = { prepare: () => { const st = { bind: (n: number) => ((bound = n), st), all: async () => ({ results: rows.slice(0, bound), success: true }), first: async () => null }; return st; } };
+    const fetchFn = async () => new Response("no", { status: 500 });
+    const r = await computeOwnerReading({ db: db as never, rpcUrls: { 8453: "https://rpc.example", 143: "https://rpc.example" }, fetchFn: fetchFn as never }, Date.now(), 1);
+    expect(r.truncated).toEqual({ cap: 1 });
+    expect(new Set(r.lines.map((l) => l.accountKey))).toEqual(new Set(["aaaaaaaa-0000"]));
   });
 });
 
@@ -116,16 +128,32 @@ describe("readSafes", () => {
     const calls: string[] = [];
     const fetchFn = async (url: string, init?: RequestInit) => {
       calls.push(url);
-      const body = JSON.parse(String(init?.body)) as { method: string; params: [{ to: string; data: `0x${string}` }] };
+      const parsed = JSON.parse(String(init?.body)) as unknown;
+      if (Array.isArray(parsed)) {
+        // The eth_getCode batch that confirms "no code": B has none.
+        expect(parsed.map((p: { method: string; params: string[] }) => [p.method, p.params[0]])).toEqual([["eth_getCode", B]]);
+        return new Response(JSON.stringify(parsed.map((p: { id: number }) => ({ jsonrpc: "2.0", id: p.id, result: "0x" }))));
+      }
+      const body = parsed as { method: string; params: [{ to: string; data: `0x${string}` }] };
       expect(body.method).toBe("eth_call");
       const asked = (decodeFunctionData({ abi, data: body.params[0].data }).args[0] as readonly { target: string }[]).filter((_, i) => i % 3 === 0);
       const result = answer(asked.map((c) => (c.target.toLowerCase() === A ? { owners: [PASSKEY_SHARED_SIGNER], threshold: 1 } : "none")));
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
     };
     const got = await readSafes({ chainId: 8453, name: "Base", pool: "base" }, [A, B, A.toUpperCase().replace("0X", "0x")], { rpcUrls: "https://rpc.example", fetchFn, deadlineMs: 2_000 });
-    expect(calls).toEqual(["https://rpc.example"]);
+    expect(calls).toEqual(["https://rpc.example", "https://rpc.example"]);
     expect(got.get(A)).toEqual(safe([PASSKEY_SHARED_SIGNER]));
     expect(got.get(B)).toEqual({ kind: "none" });
+  });
+
+  test("empty answers where eth_getCode finds code are 'not read', not 'not deployed'", async () => {
+    const fetchFn = async (_url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body)) as unknown;
+      if (Array.isArray(parsed)) return new Response(JSON.stringify(parsed.map((p: { id: number }) => ({ id: p.id, result: "0x6080" }))));
+      return new Response(JSON.stringify({ result: answer(["none"]) }));
+    };
+    const got = await readSafes({ chainId: 8453, name: "Base", pool: "base" }, [A], { rpcUrls: "https://rpc.example", fetchFn, deadlineMs: 2_000 });
+    expect(got.has(A)).toBe(false);
   });
 
   test("a public answer counts only when two hosts agree", async () => {
@@ -197,7 +225,7 @@ describe("ownersSection", () => {
     [row({}), row({ account_key: "bbbbbbbb-0000", address: B }), row({ account_key: "cccccccc-0000", address: OTHER, is_test: 1 })],
     new Map([
       [8453, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER])], [B, safe([PASSKEY_SHARED_SIGNER, OTHER])], [OTHER, safe([PASSKEY_SHARED_SIGNER])]])],
-      [143, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER])]])],
+      [143, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER])], [B, { kind: "none" }], [OTHER, { kind: "none" }]])],
     ]),
   );
   const held = new Map([["aaaaaaaa-0000", { held: 12.5, floor: false }], ["bbbbbbbb-0000", { held: 40, floor: true }]]);
@@ -224,5 +252,7 @@ describe("ownersSection", () => {
     expect(later).not.toMatch(/type="submit" disabled/);
     const refused = ownersSection({ ...load, refusedUntil: now + REFRESH_MIN_MS }, held, { csrf: "tok", now: now + 1_000 }).html;
     expect(refused).toContain("Not refreshed");
+    const cut = ownersSection({ ...load, reading: { ...load.reading, truncated: { cap: 2000 } } }, held, { csrf: "tok", now }).html;
+    expect(cut).toContain("only the oldest 2,000 accounts");
   });
 });
