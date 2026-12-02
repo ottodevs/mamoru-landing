@@ -65,6 +65,7 @@ const SECTIONS = [
   { path: "/ops", section: "overview", title: "Pulse", marker: "Earned for users so far" },
   { path: "/ops/yield", section: "yield", title: "Yield", marker: "Yield by account" },
   { path: "/ops/accounts", section: "accounts", title: "Accounts", marker: "Where every account stands" },
+  { path: "/ops/accounts/owners", section: "owners", title: "Signing methods", marker: "below the minimum" },
   { path: "/ops/engine", section: "engine", title: "Engine", marker: "Engine" },
   { path: "/ops/money", section: "costs", title: "Money", marker: "Break-even" },
   { path: "/ops/mails", section: "mails", title: "Mails", marker: "On the list" },
@@ -564,9 +565,11 @@ describe("Engine and Money sections (otto/mamoru-astro#35)", () => {
     }
   });
 
-  test("Engine and Money pages carry their sub-navigation in the document and in the fragment", async () => {
+  test("Accounts, Engine and Money pages carry their sub-navigation in the document and in the fragment", async () => {
     const { env, cookie } = await consoleEnv();
     const want: [string, string, string[]][] = [
+      ["/ops/accounts", "accounts", ["/ops/accounts", "/ops/accounts/owners"]],
+      ["/ops/accounts/owners", "owners", ["/ops/accounts", "/ops/accounts/owners"]],
       ["/ops/engine", "engine", ["/ops/engine", "/ops/engine/settings", "/ops/engine/functions"]],
       ["/ops/engine/settings", "settings", ["/ops/engine", "/ops/engine/settings", "/ops/engine/functions"]],
       ["/ops/engine/functions", "functions", ["/ops/engine", "/ops/engine/settings", "/ops/engine/functions"]],
@@ -587,6 +590,27 @@ describe("Engine and Money sections (otto/mamoru-astro#35)", () => {
     // Other sections have none.
     const pulse = await (await worker.fetch(get("/ops", { cookie }), env)).text();
     expect(pulse).not.toContain('class="ops-subnav"');
+  });
+
+  test("signing methods: a refresh needs the CSRF token and is refused on the Worker within the minimum interval", async () => {
+    const { clearOwnerCache } = await import("../src/owner-invariant");
+    clearOwnerCache();
+    const { env, store, cookie } = await consoleEnv();
+    store.set("ops:owners:v1", JSON.stringify({ reading: { asOf: new Date().toISOString(), lines: [], chains: [] }, storedAt: Date.now() }));
+    const page = await worker.fetch(get("/ops/accounts/owners", { cookie }), env);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toMatch(/action="\/ops\/accounts\/owners\/refresh"[^>]*>.*?<button class="link" type="submit" disabled/s);
+    const csrf = csrfOf(html);
+    const noToken = await worker.fetch(post("/ops/accounts/owners/refresh", "csrf=wrong", { cookie, "x-ops-fragment": "1" }), env);
+    expect(noToken.status).toBe(403);
+    const early = await worker.fetch(post("/ops/accounts/owners/refresh", `csrf=${encodeURIComponent(csrf)}`, { cookie, "x-ops-fragment": "1" }), env);
+    expect(early.status).toBe(429);
+    expect(((await early.json()) as { html: string }).html).toContain("Not refreshed");
+    const anon = await worker.fetch(post("/ops/accounts/owners/refresh", `csrf=${encodeURIComponent(csrf)}`), env);
+    expect(anon.status).not.toBe(200);
+    expect(await anon.text()).not.toContain("below the minimum");
+    clearOwnerCache();
   });
 
   test("the phone tab bar has Pulse, Yield, Accounts, Engine, Money and More", async () => {
