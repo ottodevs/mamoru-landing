@@ -39,6 +39,7 @@ export function opsRouterLogic() {
     { id: "overview", path: "/ops" },
     { id: "yield", path: "/ops/yield" },
     { id: "accounts", path: "/ops/accounts" },
+    { id: "owners", path: "/ops/accounts/owners" },
     { id: "engine", path: "/ops/engine" },
     { id: "costs", path: "/ops/money" },
     { id: "mails", path: "/ops/mails" },

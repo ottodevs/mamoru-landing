@@ -1,0 +1,326 @@
+/**
+ * Owner invariant (otto/mamoru#487): every account keeps, on every chain its Safe is deployed on, either two methods
+ * that can sign or one that signs plus one that recovers. Read only. For each account address and each chain this reads
+ * the Safe's owners, threshold and modules (Multicall3 aggregate3, one eth_call per chunk of addresses per RPC) and sets
+ * them beside the signer rows D1 holds (`accounts.owners_json`).
+ *
+ * Cost: owners change rarely, so a reading is kept for an hour (KV, plus a per-isolate copy) and a manual refresh is
+ * refused within REFRESH_MIN_MS of the last reading, on the Worker whatever the page shows.
+ *
+ * Trust: the configured RPCs first; a public RPC's answer counts only when a second public host gave the same one
+ * (rpc-pool.ts `readPooled`). A failed read is "not read", never "no owners". No URL is ever logged or rendered.
+ */
+
+import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
+import type { D1Db } from "./d1-infra";
+import type { WaitlistKv } from "./list";
+import { rpcCall, type OutsideFetch } from "./outside-base";
+import { hourRotation, ownRpcs, type PoolChain, publicPool, readPooled, RunHealth } from "./rpc-pool";
+
+export const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11";
+/** SafeWebAuthnSharedSigner (same address on Base and Monad): the passkey owner. One passkey per Safe. */
+export const PASSKEY_SHARED_SIGNER = "0x94a4f6affbd8975951142c3999aeab7ecee555c2";
+/** Safe7579 adapter: enabled as a Safe module on every account, it is how the session key acts. Never a recovery method. */
+export const SAFE7579_ADAPTER = "0x7579ee8307284f293b1927136486880611f20002";
+/**
+ * Modules that can restore access when every signer is lost. None is deployed yet; when the recovery module ships its
+ * address goes here (per chain if it differs), and from then on it counts as a method.
+ */
+export const RECOVERY_MODULES: readonly string[] = [];
+
+export interface OwnerChain {
+  chainId: number;
+  name: string;
+  pool: PoolChain;
+}
+
+/** The chains an account's Safe can be deployed on today. */
+export const OWNER_CHAINS: readonly OwnerChain[] = [
+  { chainId: 8453, name: "Base", pool: "base" },
+  { chainId: 143, name: "Monad", pool: "monad" },
+];
+
+const SENTINEL = "0x0000000000000000000000000000000000000001";
+/** Modules read per Safe; more than this is shown as a floor ("10+"). */
+const MODULE_PAGE = 10;
+/** Safes per aggregate3 call (three sub-calls each). */
+const CHUNK = 60;
+const PER = 3;
+const TIMEOUT_MS = 3_000;
+const PHASE_MS = 2 * TIMEOUT_MS + 250;
+const WAVE = 3;
+const PUBLIC_PER_RUN = 6;
+/** One chain's read gives up after this: the page never waits on a hung RPC. */
+export const OWNER_DEADLINE_MS = 12_000;
+/** Rows read from D1 at most. */
+const ROW_CAP = 2_000;
+
+const abi = parseAbi([
+  "struct Call3 { address target; bool allowFailure; bytes callData; }",
+  "struct Result { bool success; bytes returnData; }",
+  "function aggregate3(Call3[] calls) payable returns (Result[] returnData)",
+  "function getOwners() view returns (address[])",
+  "function getThreshold() view returns (uint256)",
+  "function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)",
+]);
+
+/** What one chain says about one address. `none` = no code there (the Safe is not deployed on this chain). */
+export type SafeRead = { kind: "safe"; owners: string[]; threshold: number; modules: string[]; moreModules: boolean } | { kind: "none" };
+
+const lower = (a: string) => a.toLowerCase();
+
+export function ownerCallData(addresses: readonly string[]): `0x${string}` {
+  const calls = addresses.flatMap((a) => {
+    const target = a as `0x${string}`;
+    const sub = (data: `0x${string}`) => ({ target, allowFailure: true, callData: data });
+    return [
+      sub(encodeFunctionData({ abi, functionName: "getOwners" })),
+      sub(encodeFunctionData({ abi, functionName: "getThreshold" })),
+      sub(encodeFunctionData({ abi, functionName: "getModulesPaginated", args: [SENTINEL, BigInt(MODULE_PAGE)] })),
+    ];
+  });
+  return encodeFunctionData({ abi, functionName: "aggregate3", args: [calls] });
+}
+
+/**
+ * One entry per address. A call to an address without code succeeds with no data: all three empty is `none`. Anything
+ * else that does not decode (a revert, a contract that is not a Safe, a malformed answer) is null, "not read".
+ */
+export function parseOwnerAggregate(addresses: readonly string[], returnData: `0x${string}`): (SafeRead | null)[] {
+  const results = decodeFunctionResult({ abi, functionName: "aggregate3", data: returnData }) as readonly { success: boolean; returnData: `0x${string}` }[];
+  if (results.length !== addresses.length * PER) throw new Error("unexpected aggregate3 length");
+  return addresses.map((_, i) => {
+    const [o, t, m] = results.slice(i * PER, i * PER + PER);
+    if (o.success && t.success && m.success && o.returnData === "0x" && t.returnData === "0x" && m.returnData === "0x") return { kind: "none" };
+    if (!o.success || !t.success || !m.success) return null;
+    try {
+      const owners = (decodeFunctionResult({ abi, functionName: "getOwners", data: o.returnData }) as readonly string[]).map(lower);
+      const threshold = Number(decodeFunctionResult({ abi, functionName: "getThreshold", data: t.returnData }) as bigint);
+      const [mods, next] = decodeFunctionResult({ abi, functionName: "getModulesPaginated", data: m.returnData }) as readonly [readonly string[], string];
+      if (owners.length === 0 || !Number.isSafeInteger(threshold) || threshold < 1) return null;
+      return { kind: "safe", owners, threshold, modules: mods.map(lower), moreModules: lower(next) !== SENTINEL && !/^0x0{40}$/.test(next) };
+    } catch {
+      return null;
+    }
+  });
+}
+
+const readKey = (r: SafeRead): string => (r.kind === "none" ? "none" : `${r.owners.join(",")}|${r.threshold}|${r.modules.join(",")}|${r.moreModules}`);
+
+/** Reads every address on one chain. Map keyed by lowercase address; absent = not read. Never throws. */
+export async function readSafes(
+  chain: OwnerChain,
+  addresses: readonly string[],
+  opts: { rpcUrls?: string; fetchFn?: OutsideFetch; deadlineMs?: number; rotation?: number } = {},
+): Promise<Map<string, SafeRead>> {
+  const out = new Map<string, SafeRead>();
+  const unique = [...new Set(addresses.map(lower))].filter((a) => /^0x[0-9a-f]{40}$/.test(a));
+  if (unique.length === 0) return out;
+  const fetchFn = opts.fetchFn ?? fetch;
+  const own = ownRpcs(opts.rpcUrls);
+  const pub = publicPool(chain.pool, opts.rotation ?? hourRotation(), own);
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += CHUNK) chunks.push(unique.slice(i, i + CHUNK));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, opts.deadlineMs ?? OWNER_DEADLINE_MS);
+  });
+  const read = readPooled(
+    chunks,
+    { own, public: pub, phaseMs: PHASE_MS, wave: WAVE, publicHosts: PUBLIC_PER_RUN },
+    { ask: async (url, which) => parseOwnerAggregate(which, await rpcCall(url, MULTICALL3, ownerCallData(which), fetchFn)), key: readKey },
+    new RunHealth(own),
+    out,
+  ).catch(() => undefined);
+  await Promise.race([deadline, read]);
+  clearTimeout(timer);
+  return new Map(out);
+}
+
+/** How many methods a Safe has and whether one can be lost: owners beyond the threshold, plus recovery modules. */
+export function methodsOf(read: Extract<SafeRead, { kind: "safe" }>, recovery: readonly string[] = RECOVERY_MODULES): { signing: number; recovery: number; total: number; ok: boolean } {
+  const rec = read.modules.filter((m) => recovery.includes(m)).length;
+  const signing = read.owners.length;
+  return { signing, recovery: rec, total: signing + rec, ok: signing >= read.threshold && signing - read.threshold + rec >= 1 };
+}
+
+/** What kind of signer an owner address is, as far as an address alone says. */
+export function signerKind(address: string): "passkey" | "address" {
+  return lower(address) === PASSKEY_SHARED_SIGNER ? "passkey" : "address";
+}
+
+export interface SignerRow {
+  account_key: string;
+  user_id: string;
+  chain_id: number;
+  address: string;
+  owners_json: string;
+  env: string;
+  is_test: number;
+}
+
+export async function fetchSignerRows(db: D1Db): Promise<SignerRow[]> {
+  const q = (cols: string) => db.prepare(`SELECT ${cols} FROM accounts ORDER BY created_at ASC LIMIT ?`).bind(ROW_CAP);
+  try {
+    return (await q("account_key, user_id, chain_id, address, owners_json, env, is_test").all<SignerRow>()).results;
+  } catch {
+    // Before the env/is_test columns: every row reads as prod, not test (same fallback as d1-infra.ts).
+    const { results } = await q("account_key, user_id, chain_id, address, owners_json").all<Omit<SignerRow, "env" | "is_test">>();
+    return results.map((r) => ({ ...r, env: "prod", is_test: 0 }));
+  }
+}
+
+/** The owners a D1 row says the Safe was set up with; null when the column does not parse. */
+export function d1Owners(json: string): string[] | null {
+  try {
+    const v = JSON.parse(json) as unknown;
+    return Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]).map(lower) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One account on one chain. */
+export interface OwnerLine {
+  accountKey: string;
+  env: string;
+  isTest: boolean;
+  chainId: number;
+  address: string;
+  /** Owners in this chain's D1 row; null = no D1 row for this address on this chain (deployed there all the same). */
+  d1: string[] | null;
+  /** undefined = not read. */
+  chain?: SafeRead;
+}
+
+export interface OwnerReading {
+  asOf: string;
+  lines: OwnerLine[];
+  /** Per chain: addresses asked and answered. */
+  chains: { chainId: number; asked: number; answered: number }[];
+}
+
+/**
+ * Every D1 row on its own chain, plus each account's address on the other chains where a Safe is found there without a
+ * D1 row (deployed, so the invariant applies). An address with no code and no D1 row on a chain is not listed.
+ */
+export function buildLines(rows: readonly SignerRow[], reads: ReadonlyMap<number, ReadonlyMap<string, SafeRead>>, chains: readonly OwnerChain[] = OWNER_CHAINS): OwnerLine[] {
+  const lines: OwnerLine[] = [];
+  const onChain = new Set(rows.map((r) => `${r.chain_id}:${lower(r.address)}`));
+  for (const r of rows) {
+    lines.push({ accountKey: r.account_key, env: r.env, isTest: r.is_test === 1, chainId: r.chain_id, address: lower(r.address), d1: d1Owners(r.owners_json), chain: reads.get(r.chain_id)?.get(lower(r.address)) });
+  }
+  const seen = new Set<string>();
+  for (const r of rows) {
+    for (const c of chains) {
+      const a = lower(r.address);
+      const at = `${c.chainId}:${a}`;
+      if (onChain.has(at) || seen.has(at)) continue;
+      const read = reads.get(c.chainId)?.get(a);
+      if (read?.kind !== "safe") continue;
+      seen.add(at);
+      lines.push({ accountKey: r.account_key, env: r.env, isTest: r.is_test === 1, chainId: c.chainId, address: a, d1: null, chain: read });
+    }
+  }
+  return lines;
+}
+
+export interface OwnerSources {
+  db?: D1Db;
+  rpcUrls: Partial<Record<number, string>>;
+  fetchFn?: OutsideFetch;
+}
+
+export async function computeOwnerReading(src: OwnerSources, now = Date.now()): Promise<OwnerReading> {
+  const rows = src.db ? await fetchSignerRows(src.db) : [];
+  const addresses = [...new Set(rows.map((r) => lower(r.address)))];
+  const reads = new Map<number, Map<string, SafeRead>>();
+  await Promise.all(
+    OWNER_CHAINS.map(async (c) => {
+      reads.set(c.chainId, await readSafes(c, addresses, { rpcUrls: src.rpcUrls[c.chainId], fetchFn: src.fetchFn, rotation: hourRotation(now) }));
+    }),
+  );
+  return {
+    asOf: new Date(now).toISOString(),
+    lines: buildLines(rows, reads),
+    chains: OWNER_CHAINS.map((c) => ({ chainId: c.chainId, asked: addresses.length, answered: reads.get(c.chainId)?.size ?? 0 })),
+  };
+}
+
+// ---- cache and refresh throttle ----
+
+const KV_KEY = "ops:owners:v1";
+/** A reading this young is served as it is. */
+export const OWNER_FRESH_MS = 60 * 60_000;
+/** A manual refresh is refused this soon after the last reading, on the Worker. */
+export const REFRESH_MIN_MS = 5 * 60_000;
+const KV_TTL_SECONDS = 24 * 60 * 60;
+
+interface Stored {
+  reading: OwnerReading;
+  storedAt: number;
+}
+
+/** Per isolate: spares a KV read, and keeps the throttle when KV is missing or not yet consistent. */
+let memo: Stored | null = null;
+let inflight: Promise<Stored> | null = null;
+export const clearOwnerCache = (): void => {
+  memo = null;
+  inflight = null;
+};
+
+async function readStored(kv: WaitlistKv | undefined): Promise<Stored | null> {
+  let fromKv: Stored | null = null;
+  if (kv) {
+    try {
+      const raw = await kv.get(KV_KEY);
+      fromKv = raw ? (JSON.parse(raw) as Stored) : null;
+    } catch {
+      fromKv = null;
+    }
+  }
+  if (memo && (!fromKv || memo.storedAt >= fromKv.storedAt)) return memo;
+  if (fromKv) memo = fromKv;
+  return fromKv;
+}
+
+export type OwnerLoad = {
+  reading: OwnerReading;
+  storedAt: number;
+  /** Set when a refresh was asked and refused: the earliest time one is accepted. */
+  refusedUntil?: number;
+};
+
+type Compute = () => Promise<OwnerReading>;
+
+async function computeAndStore(kv: WaitlistKv | undefined, compute: Compute, now: number): Promise<Stored> {
+  // One computation per isolate at a time: a second click or a parallel page load waits for the same one.
+  if (inflight) return inflight;
+  inflight = (async () => {
+    const stored: Stored = { reading: await compute(), storedAt: now };
+    memo = stored;
+    if (kv) await kv.put(KV_KEY, JSON.stringify(stored), { expirationTtl: KV_TTL_SECONDS }).catch(() => undefined);
+    return stored;
+  })();
+  try {
+    return await inflight;
+  } finally {
+    inflight = null;
+  }
+}
+
+/** The earliest time a manual refresh is accepted after a reading stored at `storedAt`. */
+export const nextRefreshAt = (storedAt: number): number => storedAt + REFRESH_MIN_MS;
+
+/**
+ * The reading to show. `refresh` asks for a new one: accepted only when the last is at least REFRESH_MIN_MS old,
+ * otherwise the stored one comes back with `refusedUntil`. Without a refresh a reading younger than OWNER_FRESH_MS is
+ * served as it is, and an older one (or none) is computed now.
+ */
+export async function loadOwnerReading(kv: WaitlistKv | undefined, compute: Compute, opts: { refresh?: boolean; now?: number } = {}): Promise<OwnerLoad> {
+  const now = opts.now ?? Date.now();
+  const stored = await readStored(kv);
+  if (stored && opts.refresh && now < nextRefreshAt(stored.storedAt)) return { ...stored, refusedUntil: nextRefreshAt(stored.storedAt) };
+  if (stored && !opts.refresh && now - stored.storedAt < OWNER_FRESH_MS) return stored;
+  return computeAndStore(kv, compute, now);
+}
