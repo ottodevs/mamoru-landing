@@ -253,6 +253,7 @@ function drawers(m: ConsoleModel, now: Date, csrf?: string): string {
 ${sheet("Positions", `${a.positions.filter((p) => p.inRange).length} of ${a.positions.length} in range`, a.positions.length ? `<ul class="c-poslist">${pos}</ul>` : `<p class="c-empty">No position open. ${a.idle >= 0.01 ? money(a.idle) + " is waiting to be placed." : ""}</p>`)}
 ${authorizationSheet(m, m.caps.byKey.get(a.key.toLowerCase()), now, csrf)}
 ${sheet("Engine activity", m.operator ? "Newest first" : "Not connected yet", ops ? `<ul class="c-feed">${ops}</ul>` : `<p class="c-empty">No recent operations reported.</p>`)}
+${a.chain === "Base" ? `<p class="c-foot"><a href="/ops/accounts/support?key=${encodeURIComponent(a.key)}">Passkey record and support sign-in link</a></p>` : ""}
 </div></template>`;
     })
     .join("");
