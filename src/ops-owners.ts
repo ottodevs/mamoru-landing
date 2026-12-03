@@ -1,12 +1,14 @@
 /**
  * /ops/accounts/owners (otto/mamoru#487): who can sign for each account on each chain, and how many accounts are below
- * the minimum of two methods (two signers, or one signer and one recovery). Read only. Data: owner-invariant.ts; the
+ * the minimum of two methods (two signers, or one signer and one recovery: a guardian of the recovery module, enabled on
+ * that Safe). Beside it, what D1 records: the signers the Safe was created with, the owner set the account should hold
+ * (`account_owner_sets`) and the passkey's BE/BS flags. Read only. Data: owner-invariant.ts; the
  * balance column is the Accounts view's figure (every chain, from the cached infra reading), never a new RPC read.
  */
 
 import { money } from "./console-data";
 import { csrfField, type SectionView, when } from "./ops";
-import { methodsOf, nextRefreshAt, OWNER_CHAINS, type OwnerLine, type OwnerLoad, SAFE7579_ADAPTER, signerKind } from "./owner-invariant";
+import { methodsOf, nextRefreshAt, OWNER_CHAINS, type OwnerLine, type OwnerLoad, type OwnerSet, type PasskeyFlags, RECOVERY_MODULE, recoveryWorks, SAFE7579_ADAPTER, type SafeRead, signerKind } from "./owner-invariant";
 import { esc } from "./text";
 
 export type Held = { held: number; floor: boolean };
@@ -62,8 +64,38 @@ const chainName = (id: number) => OWNER_CHAINS.find((c) => c.chainId === id)?.na
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const chip = (text: string, tone: "good" | "warn" | "bad" | "dim" = "dim") => `<span class="c-chip ${tone}">${esc(text)}</span>`;
 
-function signers(owners: readonly string[]): string {
-  return owners.map((o) => (signerKind(o) === "passkey" ? "passkey" : `<span class="rg-addr" title="${esc(o)}">${esc(short(o))}</span>`)).join(", ");
+const BACKUP_LABEL: Record<OwnerSet["kind"], string> = { "recovery-file": "recovery file", wallet: "own wallet" };
+
+const addr = (a: string) => `<span class="rg-addr" title="${esc(a)}">${esc(short(a))}</span>`;
+
+/** Owners as names where the address says it (the passkey signer, the recorded backup), else the short address. */
+function signers(owners: readonly string[], set: OwnerSet | null = null): string {
+  return owners.map((o) => (signerKind(o) === "passkey" ? "passkey" : set && o === set.backup ? `${esc(BACKUP_LABEL[set.kind])} ${addr(o)}` : addr(o))).join(", ");
+}
+
+/** BE/BS of the passkey: whether a copy of it exists beyond this device. Null flags: not seen since they were recorded. */
+export function passkeyCopies(f: PasskeyFlags): string {
+  if (f.be === null || f.bs === null) return "passkey copies unknown";
+  if (f.be === 0) return "passkey device-bound";
+  return f.bs === 1 ? "passkey synced" : "passkey not backed up yet";
+}
+
+function recoveryCell(safe: Extract<SafeRead, { kind: "safe" }> | null, s: LineState): string {
+  if (!safe) return `<span class="dim">${s === "undeployed" ? "—" : "not read"}</span>`;
+  const r = safe.recovery;
+  const who = r.guardians.length ? `${r.threshold} of ${r.guardians.length} guardian${r.guardians.length === 1 ? "" : "s"}: ${r.guardians.map(addr).join(", ")}` : "no guardian";
+  if (!r.enabled) return r.guardians.length ? `<span class="dim">module off · ${who}</span>` : `<span class="dim">none</span>`;
+  return recoveryWorks(r) ? who : `${who} ${chip("cannot act", "warn")}`;
+}
+
+function d1Cell(l: OwnerLine, safe: Extract<SafeRead, { kind: "safe" }> | null): string {
+  const created = l.d1 === null ? `<span class="dim">no row on this chain</span>` : l.d1.length ? signers(l.d1, l.ownerSet) : `<span class="dim">none</span>`;
+  const drift = safe && l.d1 && !l.ownerSet && !sameSet(safe.owners, l.d1) ? ` ${chip("differs from chain", "warn")}` : "";
+  const set = l.ownerSet;
+  const target = set
+    ? `<br>Owner set: ${esc(BACKUP_LABEL[set.kind])} ${addr(set.backup)} · ${set.owners ? "confirmed on the home Safe" : "not confirmed yet"}${safe && set.owners && !sameSet(safe.owners, set.owners) ? ` ${chip("differs from chain", "warn")}` : ""}`
+    : "";
+  return `${created}${drift}${target}<br><span class="dim">${esc(passkeyCopies(l.passkey))}</span>`;
 }
 
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -73,17 +105,15 @@ function row(l: OwnerLine, held: ReadonlyMap<string, Held>): string {
   const safe = l.chain?.kind === "safe" ? l.chain : null;
   const m = safe ? methodsOf(safe) : null;
   const tags = [l.isTest ? chip("test") : l.env === "beta" ? chip("beta") : ""].join("");
-  const d1 = l.d1 === null ? `<span class="dim">no row on this chain</span>` : l.d1.length ? signers(l.d1) : `<span class="dim">none</span>`;
-  const drift = safe && l.d1 && !sameSet(safe.owners, l.d1) ? ` ${chip("differs from chain", "warn")}` : "";
-  const extra = safe ? safe.modules.filter((x) => x !== SAFE7579_ADAPTER).length + (safe.moreModules ? 1 : 0) : 0;
-  const owners = safe ? `${signers(safe.owners)}${extra ? ` <span class="dim">· ${extra}${safe.moreModules ? "+" : ""} other module${extra === 1 ? "" : "s"}</span>` : ""}` : `<span class="dim">${s === "undeployed" ? "not deployed" : "not read"}</span>`;
+  const extra = safe ? safe.modules.filter((x) => x !== SAFE7579_ADAPTER && x !== RECOVERY_MODULE).length + (safe.moreModules ? 1 : 0) : 0;
+  const owners = safe ? `${signers(safe.owners, l.ownerSet)}${extra ? ` <span class="dim">· ${extra}${safe.moreModules ? "+" : ""} other module${extra === 1 ? "" : "s"}</span>` : ""}` : `<span class="dim">${s === "undeployed" ? "not deployed" : "not read"}</span>`;
   const state =
     s === "below" ? chip("Below minimum", "bad") : s === "ok" ? chip("OK", "good") : s === "undeployed" ? chip("Not deployed") : chip("Not read", "warn");
   const methods = m ? `${m.total}${m.recovery ? ` <span class="dim">(${m.recovery} recovery)</span>` : ""}` : "—";
   const h = held.get(l.accountKey);
   const balance = h ? esc(`${h.floor ? "≥ " : ""}${money(h.held)}`) : '<span class="dim">n/a</span>';
-  // State, methods and balance come first: on a phone they are what shows before the table scrolls sideways.
-  return `<tr><td><span class="c-mono" style="white-space:nowrap" title="${esc(l.address)}">${esc(l.accountKey.slice(0, 8))}</span> ${tags}</td><td>${esc(chainName(l.chainId))}</td><td>${state}</td><td>${methods}</td><td>${balance}</td><td>${owners}</td><td>${safe ? safe.threshold : "—"}</td><td>${d1}${drift}</td></tr>`;
+  // State, methods, recovery and balance come first: on a phone they are what shows before the table scrolls sideways.
+  return `<tr><td><span class="c-mono" style="white-space:nowrap" title="${esc(l.address)}">${esc(l.accountKey.slice(0, 8))}</span> ${tags}</td><td>${esc(chainName(l.chainId))}</td><td>${state}</td><td>${methods}</td><td>${recoveryCell(safe, s)}</td><td>${balance}</td><td>${owners}</td><td>${safe ? safe.threshold : "—"}</td><td>${d1Cell(l, safe)}</td></tr>`;
 }
 
 export function ownersSection(load: OwnerLoad, held: ReadonlyMap<string, Held>, opts: { csrf: string; now: number }): SectionView {
@@ -95,12 +125,14 @@ export function ownersSection(load: OwnerLoad, held: ReadonlyMap<string, Held>, 
   const refresh = `<form method="post" action="/ops/accounts/owners/refresh" data-ops-form>${csrfField(opts.csrf)}<button class="link" type="submit"${cooling ? ` disabled title="${esc(`Available from ${when(new Date(until).toISOString())}`)}"` : ""}>Refresh</button></form>`;
   const head = `<header class="pg-head"><h1>Signing methods</h1><div class="asof">As of <time datetime="${esc(r.asOf)}">${esc(when(r.asOf))}</time>${refresh}</div></header>`;
   const headline = `<p class="rg-lead"><b class="${sum.below ? "rg-bad" : ""}">${sum.below} of ${sum.deployed} account${sum.deployed === 1 ? "" : "s"} below the minimum</b>: on every chain its Safe is deployed on, an account needs two signers, or one signer and one recovery method.${sum.unread ? ` ${sum.unread} account-chain pair${sum.unread === 1 ? " was" : "s were"} not read.` : ""}${sum.testBelow ? ` Test accounts below it, not counted: ${sum.testBelow}.` : ""}</p>`;
-  const notes = `<p class="rg-lead">Read from each Safe (owners, threshold, modules) on ${OWNER_CHAINS.map((c) => c.name).join(" and ")}, beside the signers D1 records. Kept for an hour; a refresh is accepted every ${Math.round((until - load.storedAt) / 60_000)} minutes.${cooling ? ` Next refresh from ${esc(when(new Date(until).toISOString()))}.` : ""}</p>`;
+  const names = OWNER_CHAINS.map((c) => c.name);
+  const chainList = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names.join("");
+  const notes = `<p class="rg-lead">Read from each Safe (owners, threshold, modules, and the recovery module's guardians while it is enabled) on ${chainList}, beside what D1 records: the signers each Safe was created with, the owner set the account should hold, and the passkey's copies. Kept for an hour; a refresh is accepted every ${Math.round((until - load.storedAt) / 60_000)} minutes.${cooling ? ` Next refresh from ${esc(when(new Date(until).toISOString()))}.` : ""}</p>`;
   const cut = r.truncated ? `<div class="notice bad" role="status"><p>${esc(`Incomplete: only the oldest ${r.truncated.cap.toLocaleString("en-US")} accounts in D1 were read. The count above leaves out every newer one.`)}</p></div>` : "";
   const notice = load.refusedUntil ? `<div class="notice" role="status"><p>${esc(`Not refreshed: the last reading is under ${Math.round((until - load.storedAt) / 60_000)} minutes old. Next refresh from ${when(new Date(load.refusedUntil).toISOString())}.`)}</p></div>` : "";
   const lines = sortLines(r.lines, held);
   const table = lines.length
-    ? `<div class="rg-scroll"><table class="ledger"><thead><tr><th>Account</th><th>Chain</th><th>State</th><th>Methods</th><th>Held</th><th>Owners on chain</th><th>Threshold</th><th>Signers in D1</th></tr></thead><tbody>${lines.map((l) => row(l, held)).join("")}</tbody></table></div>`
+    ? `<div class="rg-scroll"><table class="ledger"><thead><tr><th>Account</th><th>Chain</th><th>State</th><th>Methods</th><th>Recovery</th><th>Held</th><th>Owners on chain</th><th>Threshold</th><th>In D1</th></tr></thead><tbody>${lines.map((l) => row(l, held)).join("")}</tbody></table></div>`
     : `<p class="rg-empty">No account to read.</p>`;
   return { section: "owners", title: "Signing methods", html: `${head}${notice}${cut}${headline}${notes}${table}` };
 }

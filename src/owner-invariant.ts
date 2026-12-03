@@ -2,13 +2,15 @@
  * Owner invariant (otto/mamoru#487): every account keeps, on every chain its Safe is deployed on, either two methods
  * that can sign or one that signs plus one that recovers. Read only. For each account address and each chain this reads
  * the Safe's owners, threshold and modules (Multicall3 aggregate3, one eth_call per chunk of addresses per RPC) and sets
- * them beside the signer rows D1 holds (`accounts.owners_json`).
+ * them beside the signer rows D1 holds (`accounts.owners_json`, `account_owner_sets`, the passkey's BE/BS flags). A recovery
+ * method is a guardian of Candide's SocialRecoveryModule while the Safe has that module enabled (otto/mamoru-astro#60).
  *
  * Cost: owners change rarely, so a reading is kept for an hour (KV, plus a per-isolate copy) and a manual refresh is
  * refused within REFRESH_MIN_MS of the last reading, on the Worker whatever the page shows. KV is not atomic and takes
  * up to a minute to show a write elsewhere, so the bound is one refresh per isolate per REFRESH_MIN_MS (the per-isolate
- * copy and the shared in-flight computation hold it), behind the allowlisted /ops gate. One refresh is about two
- * eth_calls per chain per 60 accounts, so even that bound costs little.
+ * copy and the shared in-flight computation hold it), behind the allowlisted /ops gate. One refresh is one eth_call per
+ * chain per 60 accounts (six sub-calls each, guardians included) on Base, Monad and Ethereum, plus one eth_getCode batch
+ * per chunk that has addresses without code, so even that bound costs little.
  *
  * Trust: the configured RPCs first; a public RPC's answer counts only when a second public host gave the same one
  * (rpc-pool.ts `readPooled`). A failed read is "not read", never "no owners". No URL is ever logged or rendered.
@@ -26,10 +28,11 @@ export const PASSKEY_SHARED_SIGNER = "0x94a4f6affbd8975951142c3999aeab7ecee555c2
 /** Safe7579 adapter: enabled as a Safe module on every account, it is how the session key acts. Never a recovery method. */
 export const SAFE7579_ADAPTER = "0x7579ee8307284f293b1927136486880611f20002";
 /**
- * Modules that can restore access when every signer is lost. None is deployed yet; when the recovery module ships its
- * address goes here (per chain if it differs), and from then on it counts as a method.
+ * Candide SocialRecoveryModule 0.0.1, same address and runtime code on Base, Monad and Ethereum (ottodevs/mamoru
+ * `packages/account/guardian`). Its guardians count as a recovery method only while the Safe has it enabled and the
+ * guardians reach the module's threshold for that Safe: a disabled module cannot change the owners.
  */
-export const RECOVERY_MODULES: readonly string[] = [];
+export const RECOVERY_MODULE = "0x088f6cfd8bb1ddb1bb069ccb3fc1a98927d233f2";
 
 export interface OwnerChain {
   chainId: number;
@@ -41,14 +44,17 @@ export interface OwnerChain {
 export const OWNER_CHAINS: readonly OwnerChain[] = [
   { chainId: 8453, name: "Base", pool: "base" },
   { chainId: 143, name: "Monad", pool: "monad" },
+  // Ethereum siblings: the same address as the Base Safe, deployed when funds come from Ethereum.
+  { chainId: 1, name: "Ethereum", pool: "ethereum" },
 ];
 
 const SENTINEL = "0x0000000000000000000000000000000000000001";
 /** Modules read per Safe; more than this is shown as a floor ("10+"). */
 const MODULE_PAGE = 10;
-/** Safes per aggregate3 call (three sub-calls each). */
+/** Safes per aggregate3 call (PER sub-calls each: SAFE_PER to the Safe, then two to the recovery module). */
 const CHUNK = 60;
-const PER = 3;
+const SAFE_PER = 4;
+const PER = 6;
 const TIMEOUT_MS = 3_000;
 const PHASE_MS = 2 * TIMEOUT_MS + 250;
 const WAVE = 3;
@@ -65,47 +71,84 @@ const abi = parseAbi([
   "function getOwners() view returns (address[])",
   "function getThreshold() view returns (uint256)",
   "function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)",
+  "function isModuleEnabled(address module) view returns (bool)",
+  "function getGuardians(address wallet) view returns (address[])",
+  "function threshold(address wallet) view returns (uint256)",
 ]);
 
+/** The recovery module as one Safe has it: enabled or not, its guardians for that Safe and their threshold (0 = none set). */
+export interface RecoveryRead {
+  enabled: boolean;
+  guardians: string[];
+  threshold: number;
+}
+
 /** What one chain says about one address. `none` = no code there (the Safe is not deployed on this chain). */
-export type SafeRead = { kind: "safe"; owners: string[]; threshold: number; modules: string[]; moreModules: boolean } | { kind: "none" };
+export type SafeRead = { kind: "safe"; owners: string[]; threshold: number; modules: string[]; moreModules: boolean; recovery: RecoveryRead } | { kind: "none" };
 
 const lower = (a: string) => a.toLowerCase();
 
 export function ownerCallData(addresses: readonly string[]): `0x${string}` {
   const calls = addresses.flatMap((a) => {
     const target = a as `0x${string}`;
-    const sub = (data: `0x${string}`) => ({ target, allowFailure: true, callData: data });
+    const sub = (data: `0x${string}`, to: `0x${string}` = target) => ({ target: to, allowFailure: true, callData: data });
+    const mod = RECOVERY_MODULE as `0x${string}`;
     return [
       sub(encodeFunctionData({ abi, functionName: "getOwners" })),
       sub(encodeFunctionData({ abi, functionName: "getThreshold" })),
       sub(encodeFunctionData({ abi, functionName: "getModulesPaginated", args: [SENTINEL, BigInt(MODULE_PAGE)] })),
+      sub(encodeFunctionData({ abi, functionName: "isModuleEnabled", args: [mod] })),
+      sub(encodeFunctionData({ abi, functionName: "getGuardians", args: [target] }), mod),
+      sub(encodeFunctionData({ abi, functionName: "threshold", args: [target] }), mod),
     ];
   });
   return encodeFunctionData({ abi, functionName: "aggregate3", args: [calls] });
 }
 
 /**
- * One entry per address. A call to an address without code succeeds with no data: all three empty is `none`. Anything
- * else that does not decode (a revert, a contract that is not a Safe, a malformed answer) is null, "not read".
+ * One entry per address. A call to an address without code succeeds with no data: the four Safe calls empty is `none`.
+ * Anything else that does not decode (a revert, a contract that is not a Safe, a malformed answer) is null, "not read".
+ * The module's answers matter only when the Safe has it enabled: then a guardian read that fails makes the whole line
+ * "not read" (never "no recovery"); a module without code on that chain answers empty, read as no guardians.
  */
 export function parseOwnerAggregate(addresses: readonly string[], returnData: `0x${string}`): (SafeRead | null)[] {
   const results = decodeFunctionResult({ abi, functionName: "aggregate3", data: returnData }) as readonly { success: boolean; returnData: `0x${string}` }[];
   if (results.length !== addresses.length * PER) throw new Error("unexpected aggregate3 length");
   return addresses.map((_, i) => {
-    const [o, t, m] = results.slice(i * PER, i * PER + PER);
-    if (o.success && t.success && m.success && o.returnData === "0x" && t.returnData === "0x" && m.returnData === "0x") return { kind: "none" };
-    if (!o.success || !t.success || !m.success) return null;
+    const part = results.slice(i * PER, i * PER + PER);
+    const [o, t, m, e, g, gt] = part;
+    const safeCalls = part.slice(0, SAFE_PER);
+    if (safeCalls.every((r) => r.success && r.returnData === "0x")) return { kind: "none" };
+    if (!safeCalls.every((r) => r.success)) return null;
     try {
       const owners = (decodeFunctionResult({ abi, functionName: "getOwners", data: o.returnData }) as readonly string[]).map(lower);
       const threshold = Number(decodeFunctionResult({ abi, functionName: "getThreshold", data: t.returnData }) as bigint);
       const [mods, next] = decodeFunctionResult({ abi, functionName: "getModulesPaginated", data: m.returnData }) as readonly [readonly string[], string];
+      const enabled = decodeFunctionResult({ abi, functionName: "isModuleEnabled", data: e.returnData }) as boolean;
       if (owners.length === 0 || !Number.isSafeInteger(threshold) || threshold < 1) return null;
-      return { kind: "safe", owners, threshold, modules: mods.map(lower), moreModules: lower(next) !== SENTINEL && !/^0x0{40}$/.test(next) };
+      const recovery = readRecovery(enabled, g, gt);
+      if (!recovery) return null;
+      return { kind: "safe", owners, threshold, modules: mods.map(lower), moreModules: lower(next) !== SENTINEL && !/^0x0{40}$/.test(next), recovery };
     } catch {
       return null;
     }
   });
+}
+
+/** The module's guardians for one Safe; null when the Safe has it enabled and they could not be read. */
+function readRecovery(enabled: boolean, g: { success: boolean; returnData: `0x${string}` }, gt: { success: boolean; returnData: `0x${string}` }): RecoveryRead | null {
+  // No code at the module on this chain: both answers empty. Enabled or not, nothing there can recover the Safe.
+  if (g.success && gt.success && g.returnData === "0x" && gt.returnData === "0x") return { enabled, guardians: [], threshold: 0 };
+  try {
+    if (!g.success || !gt.success) throw new Error("module call failed");
+    const guardians = (decodeFunctionResult({ abi, functionName: "getGuardians", data: g.returnData }) as readonly string[]).map(lower);
+    const threshold = Number(decodeFunctionResult({ abi, functionName: "threshold", data: gt.returnData }) as bigint);
+    if (!Number.isSafeInteger(threshold) || threshold < 0) throw new Error("bad threshold");
+    return { enabled, guardians, threshold };
+  } catch {
+    // Not enabled: the guardians cannot act, so a failed read changes nothing. Enabled: unknown, the line is not read.
+    return enabled ? null : { enabled, guardians: [], threshold: 0 };
+  }
 }
 
 /** eth_getCode of each address at latest, one JSON-RPC batch. Throws when the answer is not one string per address. */
@@ -127,7 +170,8 @@ export async function getCodes(url: string, addresses: readonly string[], fetchF
   });
 }
 
-const readKey = (r: SafeRead): string => (r.kind === "none" ? "none" : `${r.owners.join(",")}|${r.threshold}|${r.modules.join(",")}|${r.moreModules}`);
+const readKey = (r: SafeRead): string =>
+  r.kind === "none" ? "none" : `${r.owners.join(",")}|${r.threshold}|${r.modules.join(",")}|${r.moreModules}|${r.recovery.enabled}|${r.recovery.guardians.join(",")}|${r.recovery.threshold}`;
 
 /** Reads every address on one chain. Map keyed by lowercase address; absent = not read. Never throws. */
 export async function readSafes(
@@ -174,11 +218,21 @@ export async function readSafes(
   return new Map(out);
 }
 
-/** How many methods a Safe has and whether one can be lost: owners beyond the threshold, plus recovery modules. */
-export function methodsOf(read: Extract<SafeRead, { kind: "safe" }>, recovery: readonly string[] = RECOVERY_MODULES): { signing: number; recovery: number; total: number; ok: boolean } {
-  const rec = read.modules.filter((m) => recovery.includes(m)).length;
+/** Whether the recovery module can act for this Safe: enabled, with at least as many guardians as its threshold (≥ 1). */
+export function recoveryWorks(r: RecoveryRead): boolean {
+  return r.enabled && r.threshold >= 1 && r.guardians.length >= r.threshold;
+}
+
+/**
+ * How many methods a Safe has and whether one can be lost. Signing: its owners. Recovery: its guardians, when the module
+ * can act. The invariant holds when one signer can be lost and the Safe can still sign, or recovery can restore it:
+ * `owners − threshold + (recovery works ? 1 : 0) ≥ 1`.
+ */
+export function methodsOf(read: Extract<SafeRead, { kind: "safe" }>): { signing: number; recovery: number; total: number; ok: boolean } {
+  const works = recoveryWorks(read.recovery);
+  const rec = works ? read.recovery.guardians.length : 0;
   const signing = read.owners.length;
-  return { signing, recovery: rec, total: signing + rec, ok: signing >= read.threshold && signing - read.threshold + rec >= 1 };
+  return { signing, recovery: rec, total: signing + rec, ok: signing >= read.threshold && signing - read.threshold + (works ? 1 : 0) >= 1 };
 }
 
 /** What kind of signer an owner address is, as far as an address alone says. */
@@ -194,19 +248,70 @@ export interface SignerRow {
   owners_json: string;
   env: string;
   is_test: number;
+  /** BE / BS of the passkey's authenticatorData (ottodevs/mamoru 0036): 1 or 0; null = not seen since that migration. */
+  passkey_backup_eligible?: number | null;
+  passkey_backed_up?: number | null;
 }
+
+const BASE_COLS = "account_key, user_id, chain_id, address, owners_json";
 
 /** Rows of D1 `accounts`, oldest first, at most `cap` + 1 (one more than the cap says the list was cut). */
 export async function fetchSignerRows(db: D1Db, cap = ROW_CAP): Promise<SignerRow[]> {
   const q = (cols: string) => db.prepare(`SELECT ${cols} FROM accounts ORDER BY created_at ASC LIMIT ?`).bind(cap + 1);
   try {
-    return (await q("account_key, user_id, chain_id, address, owners_json, env, is_test").all<SignerRow>()).results;
+    return (await q(`${BASE_COLS}, env, is_test, passkey_backup_eligible, passkey_backed_up`).all<SignerRow>()).results;
+  } catch {
+    // Before the passkey flag columns: flags unknown.
+  }
+  try {
+    const { results } = await q(`${BASE_COLS}, env, is_test`).all<SignerRow>();
+    return results.map((r) => ({ ...r, passkey_backup_eligible: null, passkey_backed_up: null }));
   } catch {
     // Before the env/is_test columns: every row reads as prod, not test (same fallback as d1-infra.ts).
-    const { results } = await q("account_key, user_id, chain_id, address, owners_json").all<Omit<SignerRow, "env" | "is_test">>();
-    return results.map((r) => ({ ...r, env: "prod", is_test: 0 }));
+    const { results } = await q(BASE_COLS).all<Omit<SignerRow, "env" | "is_test">>();
+    return results.map((r) => ({ ...r, env: "prod", is_test: 0, passkey_backup_eligible: null, passkey_backed_up: null }));
   }
 }
+
+/** The owner set an account is meant to hold on every chain (D1 `account_owner_sets`, keyed by the Base account). */
+export interface OwnerSet {
+  backup: string;
+  kind: "recovery-file" | "wallet";
+  verifiedAt: string;
+  /** Owners in getOwners order once the add was confirmed on the home Safe; null while it is not. */
+  owners: string[] | null;
+}
+
+interface OwnerSetRow {
+  account_key: string;
+  backup: string;
+  backup_kind: string;
+  verified_at: string;
+  owners_json: string | null;
+}
+
+/** Owner sets of the accounts one reading covers, by account key. Missing table (migration not applied): none. */
+export async function fetchOwnerSets(db: D1Db, cap = ROW_CAP): Promise<Map<string, OwnerSet>> {
+  const out = new Map<string, OwnerSet>();
+  let rows: OwnerSetRow[];
+  try {
+    rows = (
+      await db
+        .prepare(`SELECT account_key, backup, backup_kind, verified_at, owners_json FROM account_owner_sets WHERE account_key IN (SELECT account_key FROM accounts ORDER BY created_at ASC LIMIT ?)`)
+        .bind(cap)
+        .all<OwnerSetRow>()
+    ).results;
+  } catch {
+    return out;
+  }
+  for (const r of rows) {
+    if (r.backup_kind !== "recovery-file" && r.backup_kind !== "wallet") continue;
+    out.set(r.account_key, { backup: lower(r.backup), kind: r.backup_kind, verifiedAt: r.verified_at, owners: r.owners_json === null ? null : d1Owners(r.owners_json) });
+  }
+  return out;
+}
+
+export type PasskeyFlags = { be: number | null; bs: number | null };
 
 /** The owners a D1 row says the Safe was set up with; null when the column does not parse. */
 export function d1Owners(json: string): string[] | null {
@@ -221,6 +326,7 @@ export function d1Owners(json: string): string[] | null {
 /** One account on one chain. */
 export interface OwnerLine {
   accountKey: string;
+  userId: string;
   env: string;
   isTest: boolean;
   chainId: number;
@@ -229,6 +335,10 @@ export interface OwnerLine {
   d1: string[] | null;
   /** undefined = not read. */
   chain?: SafeRead;
+  /** The passkey flags D1 holds for this account row. */
+  passkey: PasskeyFlags;
+  /** The owner set D1 says the user's account should hold on every chain; null = none recorded. */
+  ownerSet: OwnerSet | null;
 }
 
 export interface OwnerReading {
@@ -245,11 +355,30 @@ export interface OwnerReading {
  * D1 row (deployed, so the invariant applies) or that chain did not answer for it. An address with no code and no D1
  * row on a chain is not listed.
  */
-export function buildLines(rows: readonly SignerRow[], reads: ReadonlyMap<number, ReadonlyMap<string, SafeRead>>, chains: readonly OwnerChain[] = OWNER_CHAINS): OwnerLine[] {
+export function buildLines(
+  rows: readonly SignerRow[],
+  reads: ReadonlyMap<number, ReadonlyMap<string, SafeRead>>,
+  chains: readonly OwnerChain[] = OWNER_CHAINS,
+  sets: ReadonlyMap<string, OwnerSet> = new Map(),
+): OwnerLine[] {
   const lines: OwnerLine[] = [];
   const onChain = new Set(rows.map((r) => `${r.chain_id}:${lower(r.address)}`));
+  // The owner set is keyed by the Base account; every account row of the same user shares it (one set for every chain).
+  const setOfUser = new Map<string, OwnerSet>();
   for (const r of rows) {
-    lines.push({ accountKey: r.account_key, env: r.env, isTest: r.is_test === 1, chainId: r.chain_id, address: lower(r.address), d1: d1Owners(r.owners_json), chain: reads.get(r.chain_id)?.get(lower(r.address)) });
+    const s = sets.get(r.account_key);
+    if (s) setOfUser.set(r.user_id, s);
+  }
+  const common = (r: SignerRow) => ({
+    accountKey: r.account_key,
+    userId: r.user_id,
+    env: r.env,
+    isTest: r.is_test === 1,
+    passkey: { be: r.passkey_backup_eligible ?? null, bs: r.passkey_backed_up ?? null },
+    ownerSet: setOfUser.get(r.user_id) ?? null,
+  });
+  for (const r of rows) {
+    lines.push({ ...common(r), chainId: r.chain_id, address: lower(r.address), d1: d1Owners(r.owners_json), chain: reads.get(r.chain_id)?.get(lower(r.address)) });
   }
   const seen = new Set<string>();
   for (const r of rows) {
@@ -261,7 +390,7 @@ export function buildLines(rows: readonly SignerRow[], reads: ReadonlyMap<number
       // Confirmed no code: not listed. Not read: listed as such, since a deployed Safe there could be below the minimum.
       if (read?.kind === "none") continue;
       seen.add(at);
-      lines.push({ accountKey: r.account_key, env: r.env, isTest: r.is_test === 1, chainId: c.chainId, address: a, d1: null, ...(read ? { chain: read } : {}) });
+      lines.push({ ...common(r), chainId: c.chainId, address: a, d1: null, ...(read ? { chain: read } : {}) });
     }
   }
   return lines;
@@ -276,6 +405,7 @@ export interface OwnerSources {
 export async function computeOwnerReading(src: OwnerSources, now = Date.now(), cap = ROW_CAP): Promise<OwnerReading> {
   const all = src.db ? await fetchSignerRows(src.db, cap) : [];
   const rows = all.slice(0, cap);
+  const sets = src.db ? await fetchOwnerSets(src.db, cap) : new Map<string, OwnerSet>();
   const addresses = [...new Set(rows.map((r) => lower(r.address)))];
   const reads = new Map<number, Map<string, SafeRead>>();
   await Promise.all(
@@ -285,7 +415,7 @@ export async function computeOwnerReading(src: OwnerSources, now = Date.now(), c
   );
   return {
     asOf: new Date(now).toISOString(),
-    lines: buildLines(rows, reads),
+    lines: buildLines(rows, reads, OWNER_CHAINS, sets),
     ...(all.length > cap ? { truncated: { cap } } : {}),
     chains: OWNER_CHAINS.map((c) => ({ chainId: c.chainId, asked: addresses.length, answered: reads.get(c.chainId)?.size ?? 0 })),
   };
@@ -293,7 +423,8 @@ export async function computeOwnerReading(src: OwnerSources, now = Date.now(), c
 
 // ---- cache and refresh throttle ----
 
-const KV_KEY = "ops:owners:v1";
+// v2: lines carry the recovery module, the owner set and the passkey flags; a v1 reading is never served.
+const KV_KEY = "ops:owners:v2";
 /** A reading this young is served as it is. */
 export const OWNER_FRESH_MS = 60 * 60_000;
 /** A manual refresh is refused this soon after the last reading, on the Worker. */
