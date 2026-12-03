@@ -85,7 +85,8 @@ function recoveryCell(safe: Extract<SafeRead, { kind: "safe" }> | null, s: LineS
   const r = safe.recovery;
   const who = r.guardians.length ? `${r.threshold} of ${r.guardians.length} guardian${r.guardians.length === 1 ? "" : "s"}: ${r.guardians.map(addr).join(", ")}` : "no guardian";
   if (!r.enabled) return r.guardians.length ? `<span class="dim">module off · ${who}</span>` : `<span class="dim">none</span>`;
-  return recoveryWorks(r) ? who : `${who} ${chip("cannot act", "warn")}`;
+  const overlap = r.guardians.some((g) => safe.owners.includes(g)) ? ` ${chip("guardian is an owner", "warn")}` : "";
+  return recoveryWorks(safe) ? `${who}${overlap}` : `${who}${overlap} ${chip("cannot act", "warn")}`;
 }
 
 function d1Cell(l: OwnerLine, safe: Extract<SafeRead, { kind: "safe" }> | null): string {
