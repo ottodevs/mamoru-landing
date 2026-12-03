@@ -723,7 +723,7 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
       if (!fragment) return redirectOps(request, "bad", [], "/ops");
       return respond({ section: "owners", title: "Signing methods", html: noticeHtml(FLASH_COPY.bad, { tone: "bad" }), status: 403 });
     }
-    const compute = () => computeOwnerReading({ db: env.MAMORU_DB, rpcUrls: { 8453: env.BASE_RPC_URL, 143: env.MONAD_RPC_URLS } });
+    const compute = () => computeOwnerReading({ db: env.MAMORU_DB, rpcUrls: { 8453: env.BASE_RPC_URL, 143: env.MONAD_RPC_URLS, 1: env.ETHEREUM_RPC_URLS } });
     const load = await loadOwnerReading(env.WAITLIST, compute, { refresh });
     if (refresh && !fragment) return new Response(null, { status: 303, headers: { location: "/ops/accounts/owners", "cache-control": "no-store" } });
     // The balance column is the Accounts figure: every chain, from the cached infra reading (no RPC of its own).
