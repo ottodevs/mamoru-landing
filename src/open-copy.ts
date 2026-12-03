@@ -44,7 +44,8 @@ export const OPEN_COPY = {
     screens: [
       {
         title: "Fund Mamoru",
-        body: ["Send the ETH you want to invest."],
+        // #59 (support SOP-005): Mamoru takes USDC on Base only; same words as the app's deposit screen.
+        body: ["Send USDC on Base. Any other token or network won't reach your account."],
         mix: false,
       },
       {
