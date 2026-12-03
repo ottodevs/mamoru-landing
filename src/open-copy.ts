@@ -9,19 +9,19 @@ export const APP_HREF = "https://app.mamoru.lol";
 const MIX = [
   {
     pct: 15,
-    name: "Growth",
+    name: "Mercenary Capital",
     note: "High risk, high reward",
     tone: "mercenary",
   },
   {
     pct: 35,
-    name: "Balance",
+    name: "BTC / ETH + Stablecoins",
     note: "Bluechips paired with stablecoins",
     tone: "paired",
   },
   {
     pct: 50,
-    name: "Stables",
+    name: "Stablecoins",
     note: "Liquidity, yield and market depth.",
     tone: "stables",
   },
@@ -30,9 +30,12 @@ const MIX = [
 export const OPEN_COPY = {
   title: "Mamoru",
   description: "The principal keeps working. The yield becomes stablecoins.",
+  // The app's four tabs (otto/mamoru#510), same order and labels as its top bar.
   nav: [
-    { href: "#works", label: "How it works" },
-    { href: "#questions", label: "FAQs" },
+    { href: `${APP_HREF}/`, label: "Portfolio" },
+    { href: `${APP_HREF}/positions`, label: "Positions" },
+    { href: `${APP_HREF}/history`, label: "History" },
+    { href: `${APP_HREF}/stats`, label: "Stats" },
   ],
   cta: "Launch APP",
   onboard: {
@@ -44,7 +47,8 @@ export const OPEN_COPY = {
     screens: [
       {
         title: "Fund Mamoru",
-        body: ["Add USDC on Base."],
+        // #59 (support SOP-005): Mamoru takes USDC on Base only; same words as the app's deposit screen.
+        body: ["Send USDC on Base. Any other token or network won't reach your account."],
         mix: false,
       },
       {
