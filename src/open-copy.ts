@@ -30,9 +30,12 @@ const MIX = [
 export const OPEN_COPY = {
   title: "Mamoru",
   description: "The principal keeps working. The yield becomes stablecoins.",
+  // The app's four tabs (otto/mamoru#510), same order and labels as its top bar.
   nav: [
-    { href: "#works", label: "How it works" },
-    { href: "#questions", label: "FAQs" },
+    { href: `${APP_HREF}/`, label: "Portfolio" },
+    { href: `${APP_HREF}/positions`, label: "Positions" },
+    { href: `${APP_HREF}/history`, label: "History" },
+    { href: `${APP_HREF}/stats`, label: "Stats" },
   ],
   cta: "Launch APP",
   onboard: {
