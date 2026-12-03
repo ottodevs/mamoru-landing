@@ -6,13 +6,17 @@ import { APP_HREF, OPEN_COPY as copy } from "../open-copy";
 
 ---
 <Base title={copy.title} description={copy.description} canonical="https://mamoru.lol/" themeColor="#F1EEE5">
+  <script is:inline>
+    /* Preview of the app header (work-landing, 3 Dec): ?hero=a shows the hero without its mark. */
+    if (new URLSearchParams(location.search).get("hero") === "a") document.documentElement.dataset.hero = "a";
+  </script>
   <a class="skip" href="#content">Skip to content</a>
   <header class="nav">
     <a class="brand" href="#top">
-      <img src="/mark-two-stones.png" width="28" height="28" alt="" />
+      <img src="/mark-two-stones.png" width="48" height="48" alt="" />
       <span>Mamoru</span>
     </a>
-    <nav class="links" aria-label="On this page">
+    <nav class="links" aria-label="Mamoru app">
       {copy.nav.map((item) => <a href={item.href}>{item.label}</a>)}
     </nav>
     <a class="cta nav-cta js-launch" href={APP_HREF}>{copy.cta}</a>
@@ -292,17 +296,18 @@ import { APP_HREF, OPEN_COPY as copy } from "../open-copy";
     top: 0.75rem;
   }
 
+  /* The app's top bar (stats.css .top-nav / .main-tabs): mark 48 px, Mamoru 30 px serif, tabs in Plex Mono 13 px,
+     stone, ink on hover. */
   .nav {
     position: sticky;
     top: 0;
     z-index: 2;
     display: flex;
     align-items: center;
-    gap: 1.25rem;
+    gap: 3.5rem;
     width: 100%;
-    min-height: 4rem;
-    max-height: 4.5rem;
-    padding: 0.55rem clamp(1rem, 4vw, 2rem);
+    min-height: 4.5rem;
+    padding: 0.75rem clamp(1rem, 4vw, 2rem);
     background-color: var(--kami);
     background-image: url("/kami-a-tile.png");
     background-image: image-set(
@@ -317,34 +322,43 @@ import { APP_HREF, OPEN_COPY as copy } from "../open-copy";
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 0.55rem;
+    gap: 1rem;
     text-decoration: none;
     color: var(--ink);
-    font-size: 1.05rem;
+    font-size: 1.875rem;
+    letter-spacing: 0;
     line-height: 1;
   }
   .brand img {
-    width: 1.75rem;
-    height: auto;
+    width: 48px;
+    height: 48px;
     display: block;
   }
 
   .links {
     display: flex;
     align-items: center;
-    gap: 1.15rem;
+    gap: 3.5rem;
     min-width: 0;
   }
   .links a {
-    color: var(--ink);
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8125rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--stone);
     text-decoration: none;
-    font-size: 1rem;
     line-height: 1;
+    padding: 0.5rem 0 0.55rem;
+    border-bottom: 2px solid transparent;
     white-space: nowrap;
   }
-  .links a:hover,
+  .links a:hover {
+    color: var(--ink);
+  }
   .links a:focus-visible {
-    color: var(--emerald);
+    outline: 2px solid var(--emerald);
+    outline-offset: 2px;
   }
 
   .nav-cta {
@@ -380,6 +394,14 @@ import { APP_HREF, OPEN_COPY as copy } from "../open-copy";
   }
   .cta:active {
     transform: translateY(1px);
+  }
+
+  /* Preview option A (?hero=a): the bar carries the mark, the hero starts at the headline. */
+  :global(:root[data-hero="a"]) .hero .mark {
+    display: none;
+  }
+  :global(:root[data-hero="a"]) h1 {
+    margin-top: 0;
   }
 
   .hero {
@@ -607,6 +629,14 @@ import { APP_HREF, OPEN_COPY as copy } from "../open-copy";
     .brand {
       grid-area: brand;
     }
+    /* As in the app on a phone: the mark alone, 40 px. */
+    .brand span {
+      display: none;
+    }
+    .brand img {
+      width: 40px;
+      height: 40px;
+    }
     .nav-cta {
       grid-area: cta;
       margin-left: 0;
@@ -615,8 +645,13 @@ import { APP_HREF, OPEN_COPY as copy } from "../open-copy";
     .links {
       grid-area: links;
       width: auto;
-      gap: 0.85rem;
-      flex-wrap: wrap;
+      gap: 1rem;
+      justify-content: space-between;
+    }
+    .links a {
+      font-size: 0.75rem;
+      letter-spacing: 0.1em;
+      padding: 0.35rem 0;
     }
     .spend-row {
       grid-template-columns: 1fr;
