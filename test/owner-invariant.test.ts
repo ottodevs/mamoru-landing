@@ -137,6 +137,11 @@ describe("methodsOf: two methods, or one signer and one recovery", () => {
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER], 1, [RECOVERY_MODULE], { enabled: true, guardians: [GUARDIAN], threshold: 2 })).ok).toBe(false);
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER], 1, [RECOVERY_MODULE], { enabled: true, guardians: [], threshold: 0 })).ok).toBe(false);
   });
+  test("a guardian that is also the owner never counts: losing that key loses signing and recovery", () => {
+    expect(methodsOf(safe([GUARDIAN], 1, [RECOVERY_MODULE], { enabled: true, guardians: [GUARDIAN], threshold: 1 }))).toEqual({ signing: 1, recovery: 0, total: 1, ok: false });
+    expect(methodsOf(safe([PASSKEY_SHARED_SIGNER, OTHER], 2, [RECOVERY_MODULE], { enabled: true, guardians: [OTHER, GUARDIAN], threshold: 2 })).ok).toBe(false);
+    expect(methodsOf(safe([PASSKEY_SHARED_SIGNER, OTHER], 2, [RECOVERY_MODULE], { enabled: true, guardians: [OTHER, GUARDIAN], threshold: 1 })).ok).toBe(true);
+  });
   test("two owners at threshold 2 plus a working guardian meet it: recovery restores a lost signer", () => {
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER, OTHER], 2, [RECOVERY_MODULE], { enabled: true, guardians: [GUARDIAN], threshold: 1 })).ok).toBe(true);
   });

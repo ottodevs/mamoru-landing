@@ -218,19 +218,31 @@ export async function readSafes(
   return new Map(out);
 }
 
-/** Whether the recovery module can act for this Safe: enabled, with at least as many guardians as its threshold (≥ 1). */
-export function recoveryWorks(r: RecoveryRead): boolean {
-  return r.enabled && r.threshold >= 1 && r.guardians.length >= r.threshold;
+/**
+ * Guardians that are not also owners. The module refuses an owner as a guardian when it is added, but a later owner swap
+ * can make one an owner; that key lost, both signing and recovery go with it, so it never counts as recovery.
+ */
+export function independentGuardians(read: Extract<SafeRead, { kind: "safe" }>): string[] {
+  return read.recovery.guardians.filter((g) => !read.owners.includes(g));
 }
 
 /**
- * How many methods a Safe has and whether one can be lost. Signing: its owners. Recovery: its guardians, when the module
- * can act. The invariant holds when one signer can be lost and the Safe can still sign, or recovery can restore it:
+ * Whether the recovery module can restore this Safe after an owner is lost: enabled, with at least as many guardians
+ * that are not owners as its threshold (≥ 1).
+ */
+export function recoveryWorks(read: Extract<SafeRead, { kind: "safe" }>): boolean {
+  const r = read.recovery;
+  return r.enabled && r.threshold >= 1 && independentGuardians(read).length >= r.threshold;
+}
+
+/**
+ * How many methods a Safe has and whether one can be lost. Signing: its owners. Recovery: its guardians that are not
+ * owners, when the module can act with them alone. The invariant holds when one signer can be lost and the Safe can still sign, or recovery can restore it:
  * `owners − threshold + (recovery works ? 1 : 0) ≥ 1`.
  */
 export function methodsOf(read: Extract<SafeRead, { kind: "safe" }>): { signing: number; recovery: number; total: number; ok: boolean } {
-  const works = recoveryWorks(read.recovery);
-  const rec = works ? read.recovery.guardians.length : 0;
+  const works = recoveryWorks(read);
+  const rec = works ? independentGuardians(read).length : 0;
   const signing = read.owners.length;
   return { signing, recovery: rec, total: signing + rec, ok: signing >= read.threshold && signing - read.threshold + (works ? 1 : 0) >= 1 };
 }
