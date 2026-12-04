@@ -224,10 +224,10 @@ describe("buildLines", () => {
   test("more D1 rows than one reading covers: the reading says it was cut", async () => {
     const rows = [row({}), row({ account_key: "bbbbbbbb-0000", address: B })];
     let bound = 0;
-    const db = { prepare: () => { const st = { bind: (n: number) => ((bound = n), st), all: async () => ({ results: rows.slice(0, bound), success: true }), first: async () => null }; return st; } };
+    const db = { prepare: (sql: string) => { const st = { bind: (n: number) => ((bound = n), st), all: async () => ({ results: sql.includes("LIMIT") ? [] : rows, success: true }), first: async () => null }; return st; } };
     const fetchFn = async () => new Response("no", { status: 500 });
     const r = await computeOwnerReading({ db: db as never, rpcUrls: { 8453: "https://rpc.example", 143: "https://rpc.example" }, fetchFn: fetchFn as never }, Date.now(), 1);
-    expect(r.truncated?.cap).toBe(1);
+    expect(r.truncated).toEqual({ cap: 1, unread: ["u:u1"] });
     expect(new Set(r.lines.map((l) => l.accountKey))).toEqual(new Set(["aaaaaaaa-0000"]));
   });
 });
@@ -600,7 +600,7 @@ describe("review r2 of #58: one recovery file is one method; an unread chain is 
     expect(summarize(lines)).toMatchObject({ ok: 0, unknown: 1 });
     // The guardian's address as the only other owner, beside a signer it cannot be: one key, one method, below.
     expect(lineState(buildLines([row({})], new Map([[8453, new Map<string, SafeRead>([[A, fileGuardian([GUARDIAN])]])]]))[0])).toBe("below");
-    // Even when D1 records the guardian's address as an owner: same address as the guardian, same key.
+    // The passkey beside the guardian's address as owner: the passkey is another source, so it holds.
     const recorded = buildLines([row({ owners_json: JSON.stringify([PASSKEY_SHARED_SIGNER, GUARDIAN]) })], new Map([[8453, new Map<string, SafeRead>([[A, fileGuardian([PASSKEY_SHARED_SIGNER, GUARDIAN])]])]]));
     expect(lineState(recorded[0])).toBe("ok");
     const onlyFile = buildLines([row({ owners_json: JSON.stringify([GUARDIAN]) })], new Map([[8453, new Map<string, SafeRead>([[A, fileGuardian([GUARDIAN])]])]]));
@@ -621,20 +621,17 @@ describe("review r2 of #58: one recovery file is one method; an unread chain is 
     expect(ownersSection({ reading: { asOf: new Date(now).toISOString(), lines, chains: [] }, storedAt: now }, new Map(), { csrf: "t", now }).html).toContain("Unproven");
   });
 
-  test("round 3: a user with a row past the scan cap is unknown, even when every row read passes", async () => {
-    const rows = [row({}), row({ account_key: "aaaaaaaa-mon", chain_id: 143, address: B, created_at: "z" } as Partial<SignerRow>)];
+  test("round 4: one snapshot before the scan: a user with any row past the cap, or only rows past it, is unknown and in the total", async () => {
+    // u1: Base row read (passes), Monad row past the cap. u9: only a row past the cap. A test user past it: not counted.
+    const rows = [row({}), row({ account_key: "aaaaaaaa-mon", chain_id: 143, address: B }), row({ account_key: "zzzzzzzz-0000", user_id: "u9", address: OTHER }), row({ account_key: "tttttttt-0000", user_id: "t1", address: GUARDIAN, is_test: 1 })];
+    const sqls: string[] = [];
     const db = {
       prepare: (sql: string) => {
-        const st = {
-          bind: (n: number) => ((st.n = n), st),
-          n: 0,
-          all: async () => (sql.includes("OFFSET") ? { results: rows.slice(st.n).map((r) => ({ user_id: r.user_id })), success: true } : sql.includes("account_owner_sets") ? { results: [], success: true } : { results: rows.slice(0, st.n), success: true }),
-          first: async () => null,
-        };
+        sqls.push(sql);
+        const st = { bind: () => st, all: async () => ({ results: sql.includes("account_owner_sets") ? [] : rows, success: true }), first: async () => null };
         return st;
       },
     };
-    // Base answers a passing Safe at A; Monad and Ethereum say nothing is deployed at A. B (Monad, past the cap) is never read.
     const fetchFn = async (url: string, init?: RequestInit) => {
       const parsed = JSON.parse(String(init?.body)) as { method?: string; params?: [{ data: `0x${string}` }] };
       if (Array.isArray(parsed)) return new Response(JSON.stringify(parsed.map((p: { id: number }) => ({ id: p.id, result: "0x" }))));
@@ -644,23 +641,54 @@ describe("review r2 of #58: one recovery file is one method; an unread chain is 
       return new Response(JSON.stringify({ result: answer(Array.from({ length: count }, () => (chain === 8453 ? { owners: [PASSKEY_SHARED_SIGNER, OTHER], threshold: 1 } : "none"))) }));
     };
     const r = await computeOwnerReading({ db: db as never, rpcUrls: { 8453: "https://base.example", 143: "https://monad.example", 1: "https://eth.example" }, fetchFn: fetchFn as never }, Date.now(), 1);
-    expect(r.truncated).toEqual({ cap: 1, users: ["u1"] });
+    // The accounts table is read once (a single snapshot), ordered with a tie-breaker; no query past the cap.
+    expect(sqls.filter((q) => /FROM accounts ORDER BY/.test(q) && !q.includes("account_owner_sets"))).toHaveLength(1);
+    expect(sqls.some((q) => q.includes("OFFSET"))).toBe(false);
+    expect(sqls[0]).toContain("ORDER BY created_at ASC, account_key ASC");
+    expect(r.truncated).toEqual({ cap: 1, unread: ["u:u1", "u:u9"] });
     expect(r.lines.map((l) => [l.chainId, lineState(l)])).toEqual([[8453, "ok"]]);
-    expect(summarize(r.lines, r.unlisted, r.truncated)).toMatchObject({ ok: 0, unknown: 1, total: 1 });
-    // The users past the cap could not be listed: every user is unknown.
-    expect(summarize(r.lines, r.unlisted, { cap: 1, users: null })).toMatchObject({ ok: 0, unknown: 1 });
+    expect(summarize(r.lines, r.unlisted, r.truncated)).toEqual({ below: 0, unknown: 2, ok: 0, total: 2, unread: 0, testBelow: 0 });
+    // A cut reading without that list: every user is unknown.
+    expect(summarize(r.lines, r.unlisted, { cap: 1 })).toMatchObject({ ok: 0, unknown: 1 });
   });
 
-  test("an owner a record explains is its own method: the owner set's wallet backup, or the D1 creation owners of the user's other row", () => {
+  test("round 4: a 1-of-2 Safe whose two owners are both in the guardian list is unproven, not below", () => {
+    const both = safe([OTHER, B], 1, [SAFE7579_ADAPTER, RECOVERY_MODULE], { enabled: true, guardians: [OTHER, B], threshold: 1 });
+    const lines = buildLines([row({ owners_json: JSON.stringify([OTHER, B]) })], new Map([[8453, new Map<string, SafeRead>([[A, both]])]]));
+    expect(lineState(lines[0])).toBe("unproven");
+  });
+
+  test("round 4: a recorded wallet is no proof of source: beside the file's guardian, unproven, never OK", () => {
     const set: OwnerSet = { backup: OTHER, kind: "wallet", verifiedAt: "t", owners: [OTHER] };
     const viaSet = buildLines([row({})], new Map([[8453, new Map<string, SafeRead>([[A, fileGuardian([OTHER])]])]]), undefined, new Map([["aaaaaaaa-0000", set]]));
-    expect(lineState(viaSet[0])).toBe("ok");
-    // A sibling on Ethereum (no D1 row there) holds the owners the user's Base row records.
+    expect(lineState(viaSet[0])).toBe("unproven");
     const rows = [row({ owners_json: JSON.stringify([OTHER]) })];
     const sibling = buildLines(rows, new Map([[8453, new Map<string, SafeRead>([[A, fileGuardian([OTHER])]])], [1, new Map<string, SafeRead>([[A, fileGuardian([OTHER])]])]]));
-    expect(sibling.map((l) => [l.chainId, lineState(l)])).toEqual([[8453, "ok"], [1, "ok"]]);
-    // No guardian beside it: nothing is the file's, an unexplained owner is just a signer.
+    expect(sibling.map((l) => [l.chainId, lineState(l)])).toEqual([[8453, "unproven"], [1, "unproven"]]);
+    // No guardian beside it: nothing is the file's, an owner is just a signer.
     expect(fileOwnersOf(safe([PASSKEY_SHARED_SIGNER, DERIVED]), [])).toEqual([]);
+    expect(lineState(buildLines([row({})], new Map([[8453, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER, OTHER])]])]]))[0])).toBe("ok");
+  });
+
+  test("round 4: a URL configured for two chains is probed once per chain per scan (identity is per chain)", async () => {
+    const probes: string[] = [];
+    const fetchFn = async (url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body)) as { method?: string; params?: [{ data: `0x${string}` }] };
+      if (isChainId(parsed)) {
+        probes.push(url);
+        return chainIdAnswer(8453);
+      }
+      if (Array.isArray(parsed)) return new Response(JSON.stringify(parsed.map((p: { id: number }) => ({ id: p.id, result: "0x" }))));
+      if (url !== "https://same.example") return new Response("no", { status: 500 });
+      const count = (decodeFunctionData({ abi, data: parsed.params![0].data }).args[0] as readonly unknown[]).length / 6;
+      return new Response(JSON.stringify({ result: answer(Array.from({ length: count }, () => ({ owners: [PASSKEY_SHARED_SIGNER, OTHER], threshold: 1 }))) }));
+    };
+    const db = { prepare: (sql: string) => { const st = { bind: () => st, all: async () => ({ results: sql.includes("account_owner_sets") ? [] : [row({})], success: true }), first: async () => null }; return st; } };
+    const r = await computeOwnerReading({ db: db as never, rpcUrls: { 8453: "https://same.example", 143: "https://same.example" }, fetchFn: fetchFn as never }, Date.now());
+    expect(probes.filter((u) => u === "https://same.example")).toHaveLength(2);
+    // It serves Base: read there, refused for Monad.
+    expect(r.lines.find((l) => l.chainId === 8453)?.chain?.kind).toBe("safe");
+    expect(r.lines.some((l) => l.chainId === 143)).toBe(false);
   });
 
   test("Base passes, Ethereum did not answer for that address: unknown, not 0 of 1 below", () => {

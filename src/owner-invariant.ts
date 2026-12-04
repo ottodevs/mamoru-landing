@@ -254,23 +254,18 @@ export function recoveryWorks(read: Extract<SafeRead, { kind: "safe" }>, self?: 
 }
 
 /**
- * Owners that may come from the recovery file, so they and its guardian are one method (ottodevs/mamoru
- * `guardianMethods` `fileOwners`). Fail closed: an owner counts apart from the guardian only when its source is proven
- * to be another one. Proven: the passkey signer, and owners a record explains (the owners D1 says the user's Safes were
- * created with, the owner set and its backup) unless the owner is itself a guardian. Same address as a guardian: the
- * same key, always one source. Anything else (the address a lone finalize leaves, derived from the file with
- * `deriveRecoveryOwner`, or a wallet added with no record) cannot be told apart from the file here, since the file's key
- * is needed to derive it.
- *
- * `strict` (default) groups every unproven owner with the file; `strict: false` groups only owners that are guardians
- * (proven the same). A Safe that meets the minimum only without the strict grouping is "unproven", never "meets".
- * With no guardian stored for the Safe, there is no file to group with.
+ * Owners that may come from the recovery file, so they and its guardian may be one method (ottodevs/mamoru
+ * `guardianMethods` `fileOwners`). Fail closed: with a guardian stored for the Safe, only the passkey signer is proven
+ * to be another source. Any other owner (the address a lone finalize leaves, derived from the file with
+ * `deriveRecoveryOwner`; a recorded wallet, whose proof shows control of the address, not where its key came from; an
+ * owner that is also in the guardian list) could be the file's, and the file's key would be needed to tell. These are
+ * grouped with the file for the strict count; `lineVerdict` then calls a Safe that meets the minimum only without that
+ * grouping "unproven", never "ok" nor "below". With no guardian stored there is no file to group with.
+ * `recorded` is kept for the call sites; it proves nothing about source and is not used.
  */
-export function fileOwnersOf(read: Extract<SafeRead, { kind: "safe" }>, recorded: readonly string[], opts: { strict?: boolean } = {}): string[] {
-  const guardians = new Set(read.recovery.guardians);
-  if (guardians.size === 0) return [];
-  const known = new Set([PASSKEY_SHARED_SIGNER, ...recorded.map(lower)]);
-  return read.owners.filter((o) => guardians.has(o) || (opts.strict !== false && !known.has(o)));
+export function fileOwnersOf(read: Extract<SafeRead, { kind: "safe" }>, _recorded: readonly string[] = []): string[] {
+  if (read.recovery.guardians.length === 0) return [];
+  return read.owners.filter((o) => o !== PASSKEY_SHARED_SIGNER);
 }
 
 /**
@@ -317,9 +312,13 @@ export interface SignerRow {
 
 const BASE_COLS = "account_key, user_id, chain_id, address, owners_json";
 
-/** Rows of D1 `accounts`, oldest first, at most `cap` + 1 (one more than the cap says the list was cut). */
-export async function fetchSignerRows(db: D1Db, cap = ROW_CAP): Promise<SignerRow[]> {
-  const q = (cols: string) => db.prepare(`SELECT ${cols} FROM accounts ORDER BY created_at ASC LIMIT ?`).bind(cap + 1);
+/**
+ * Every row of D1 `accounts`, oldest first (account key breaks ties, so the cut is the same every time): one snapshot,
+ * taken once before the scan. The scan reads the first `cap`; every user with a row past it is counted from this same
+ * snapshot, never from a second query that could see the table after it moved.
+ */
+export async function fetchSignerRows(db: D1Db): Promise<SignerRow[]> {
+  const q = (cols: string) => db.prepare(`SELECT ${cols} FROM accounts ORDER BY created_at ASC, account_key ASC`);
   try {
     return (await q(`${BASE_COLS}, env, is_test, passkey_backup_eligible, passkey_backed_up`).all<SignerRow>()).results;
   } catch {
@@ -332,19 +331,6 @@ export async function fetchSignerRows(db: D1Db, cap = ROW_CAP): Promise<SignerRo
     // Before the env/is_test columns: every row reads as prod, not test (same fallback as d1-infra.ts).
     const { results } = await q(BASE_COLS).all<Omit<SignerRow, "env" | "is_test">>();
     return results.map((r) => ({ ...r, env: "prod", is_test: 0, passkey_backup_eligible: null, passkey_backed_up: null }));
-  }
-}
-
-/** User ids with an account row past the first `cap` (by creation); null when D1 could not say. */
-export async function fetchUsersPastCap(db: D1Db, cap = ROW_CAP): Promise<string[] | null> {
-  try {
-    const { results } = await db
-      .prepare(`SELECT DISTINCT user_id FROM (SELECT user_id FROM accounts ORDER BY created_at ASC LIMIT -1 OFFSET ?) WHERE user_id IS NOT NULL AND user_id != ''`)
-      .bind(cap)
-      .all<{ user_id: string }>();
-    return results.map((r) => r.user_id);
-  } catch {
-    return null;
   }
 }
 
@@ -372,7 +358,7 @@ export async function fetchOwnerSets(db: D1Db, cap = ROW_CAP): Promise<Map<strin
   try {
     rows = (
       await db
-        .prepare(`SELECT account_key, backup, backup_kind, verified_at, owners_json FROM account_owner_sets WHERE account_key IN (SELECT account_key FROM accounts ORDER BY created_at ASC LIMIT ?)`)
+        .prepare(`SELECT account_key, backup, backup_kind, verified_at, owners_json FROM account_owner_sets WHERE account_key IN (SELECT account_key FROM accounts ORDER BY created_at ASC, account_key ASC LIMIT ?)`)
         .bind(cap)
         .all<OwnerSetRow>()
     ).results;
@@ -422,23 +408,22 @@ export interface OwnerLine {
 }
 
 /** The owners of a line that may come from the recovery file (see `fileOwnersOf`). */
-export function lineFileOwners(line: OwnerLine, strict = true): string[] {
+export function lineFileOwners(line: OwnerLine): string[] {
   if (line.chain?.kind !== "safe") return [];
-  const recorded = line.recorded ?? [...(line.d1 ?? []), ...(line.ownerSet?.owners ?? []), ...(line.ownerSet ? [line.ownerSet.backup] : [])];
-  return fileOwnersOf(line.chain, recorded, { strict });
+  return fileOwnersOf(line.chain);
 }
 
 /** methodsOf for one line, every owner not proven apart from the recovery file grouped with it. */
 export const lineMethods = (line: OwnerLine & { chain: Extract<SafeRead, { kind: "safe" }> }) => methodsOf(line.chain, line.address, lineFileOwners(line));
 
 /**
- * One line's verdict, fail closed. "ok" only when it meets the minimum with every unproven owner grouped with the
- * recovery file; "below" when it fails even with only proven groupings; "unproven" in between: it meets it only if an
- * owner no record explains is independent of the file, which the page cannot show.
+ * One line's verdict, fail closed. "ok" only when it meets the minimum with every owner whose source is not proven
+ * grouped with the recovery file; "below" only when it fails even with no owner grouped (each owner its own method, a
+ * guardian that is an owner never recovery: same key); "unproven" in between, counted unknown.
  */
 export function lineVerdict(line: OwnerLine & { chain: Extract<SafeRead, { kind: "safe" }> }): "ok" | "below" | "unproven" {
   if (lineMethods(line).ok) return "ok";
-  return methodsOf(line.chain, line.address, lineFileOwners(line, false)).ok ? "unproven" : "below";
+  return methodsOf(line.chain, line.address).ok ? "unproven" : "below";
 }
 
 export interface OwnerReading {
@@ -451,11 +436,11 @@ export interface OwnerReading {
    */
   unlisted?: { chainId: number; count: number; addresses?: string[] }[];
   /**
-   * Set when D1 held more accounts than one reading covers: the oldest `cap` were read, the rest were not. `users`: the
-   * user ids with a row past the cap (each unknown: a Safe of theirs was not read); null when they could not be listed
-   * (every user is then unknown).
+   * Set when D1 held more accounts than one reading covers: the oldest `cap` were read, the rest were not. `unread`:
+   * every user (`u:<user id>`, or `a:<account key>` without one), not test, with a row past the cap, from the same
+   * snapshot as the rows read. Each is unknown and in the total, whether or not any of its rows was read.
    */
-  truncated?: { cap: number; users?: string[] | null };
+  truncated?: { cap: number; unread?: string[] };
   /** Per chain: addresses asked and answered. */
   chains: { chainId: number; asked: number; answered: number }[];
 }
@@ -536,6 +521,9 @@ export function unlistedUnread(
     .filter((x) => x.count > 0);
 }
 
+/** Who a row counts for: its user, or its own account without one (the same key `summarize` uses). */
+export const ownerOf = (r: { user_id: string; account_key: string }): string => (r.user_id ? `u:${r.user_id}` : `a:${r.account_key}`);
+
 export interface OwnerSources {
   db?: D1Db;
   rpcUrls: Partial<Record<number, string>>;
@@ -543,7 +531,7 @@ export interface OwnerSources {
 }
 
 export async function computeOwnerReading(src: OwnerSources, now = Date.now(), cap = ROW_CAP): Promise<OwnerReading> {
-  const all = src.db ? await fetchSignerRows(src.db, cap) : [];
+  const all = src.db ? await fetchSignerRows(src.db) : [];
   const rows = all.slice(0, cap);
   const sets = src.db ? await fetchOwnerSets(src.db, cap) : new Map<string, OwnerSet>();
   const addresses = [...new Set(rows.map((r) => lower(r.address)))];
@@ -557,15 +545,15 @@ export async function computeOwnerReading(src: OwnerSources, now = Date.now(), c
     asOf: new Date(now).toISOString(),
     lines: buildLines(rows, reads, OWNER_CHAINS, sets),
     unlisted: unlistedUnread(rows, reads, OWNER_CHAINS),
-    ...(all.length > cap ? { truncated: { cap, users: src.db ? await fetchUsersPastCap(src.db, cap) : null } } : {}),
+    ...(all.length > cap ? { truncated: { cap, unread: [...new Set(all.slice(cap).filter((r) => r.is_test !== 1).map(ownerOf))] } } : {}),
     chains: OWNER_CHAINS.map((c) => ({ chainId: c.chainId, asked: addresses.length, answered: reads.get(c.chainId)?.size ?? 0 })),
   };
 }
 
 // ---- cache and refresh throttle ----
 
-// v5: `truncated` names the users past the cap; v1–v4 are never served.
-export const OWNER_KV_KEY = "ops:owners:v5";
+// v6: `truncated.unread` names every user past the cap; v1–v5 are never served.
+export const OWNER_KV_KEY = "ops:owners:v6";
 /** KV marker of a scan under way in some isolate: a cold miss elsewhere waits instead of scanning too. */
 export const OWNER_LEASE_KEY = "ops:owners:scanning";
 const LEASE_TTL_SECONDS = 60;
@@ -630,10 +618,11 @@ type Compute = () => Promise<OwnerReading>;
  * the ones that miss it within KV's propagation delay; within one isolate the slot holds it.
  */
 async function computeAndStore(kv: WaitlistKv | undefined, compute: Compute, now: number): Promise<Stored | null> {
+  const lease = `${now}:${crypto.randomUUID()}`;
   const done = (async (): Promise<Stored | null> => {
     if (kv) {
       if (await kv.get(OWNER_LEASE_KEY).catch(() => null)) return null;
-      await kv.put(OWNER_LEASE_KEY, String(now), { expirationTtl: LEASE_TTL_SECONDS }).catch(() => undefined);
+      await kv.put(OWNER_LEASE_KEY, lease, { expirationTtl: LEASE_TTL_SECONDS }).catch(() => undefined);
     }
     try {
       const stored: Stored = { reading: await compute(), storedAt: now };
@@ -643,7 +632,8 @@ async function computeAndStore(kv: WaitlistKv | undefined, compute: Compute, now
       if (kv) await kv.put(KV_KEY, JSON.stringify(stored), { expirationTtl: KV_TTL_SECONDS }).catch(() => undefined);
       return stored;
     } finally {
-      if (kv) await kv.delete(OWNER_LEASE_KEY).catch(() => undefined);
+      // Only our own marker: a scan that outlived it never clears the next scan's (KV is not atomic; this narrows it).
+      if (kv && (await kv.get(OWNER_LEASE_KEY).catch(() => null)) === lease) await kv.delete(OWNER_LEASE_KEY).catch(() => undefined);
     }
   })();
   const mine = { since: now, done };

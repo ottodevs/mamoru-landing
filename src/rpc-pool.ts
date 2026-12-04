@@ -335,6 +335,9 @@ async function askChainId(url: string, fetchFn: (url: string, init?: RequestInit
  * never taken (sibling Safes share an address across chains).
  */
 export function chainGate(chainId: number, fetchFn: (url: string, init?: RequestInit) => Promise<Response>, signal?: AbortSignal): (url: string) => Promise<void> {
+  // One gate per chain per scan, by design: a URL configured for two chains is probed once for each. Identity is per
+  // chain (the same answer must be checked against each chain id), and a shared cache would carry one chain's probe
+  // into another's run; two eth_chainId calls per scan cost nothing next to the scan.
   const inRun = new Map<string, Promise<number>>();
   return async (url) => {
     let p = inRun.get(url);
