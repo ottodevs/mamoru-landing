@@ -14,6 +14,7 @@ import {
   type OwnerReading,
   ownerCallData,
   fetchOwnerSets,
+  fetchSignerRows,
   fileOwnersOf,
   type OwnerSet,
   PASSKEY_SHARED_SIGNER,
@@ -78,6 +79,42 @@ const isChainId = (body: unknown): boolean => !Array.isArray(body) && (body as {
 const chainIdAnswer = (id: number) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: `0x${id.toString(16)}` }));
 
 const NO_RECOVERY = { enabled: false, guardians: [], threshold: 0 };
+
+/**
+ * A D1 double that runs the owner reading's queries over `rows`: the bounded row read (LIMIT n), the ids past the cap
+ * (OFFSET k, LIMIT m, test rows left out) and owner sets (none). `batch` runs them together, as D1 does.
+ */
+function snapDb(rows: SignerRow[], opts: { batch?: boolean } = {}) {
+  const sqls: { sql: string; args: unknown[]; batched: boolean }[] = [];
+  let inBatch = false;
+  const prepare = (sql: string) => {
+    let args: unknown[] = [];
+    const st = {
+      bind: (...a: unknown[]) => ((args = a), st),
+      first: async () => null,
+      all: async () => {
+        sqls.push({ sql, args, batched: inBatch });
+        if (sql.includes("account_owner_sets")) return { results: [], success: true };
+        if (sql.includes("SELECT DISTINCT uid")) {
+          const [offset, limit] = args as number[];
+          const ids = [...new Set(rows.slice(offset).filter((r) => r.is_test !== 1).map((r) => (r.user_id ? `u:${r.user_id}` : `a:${r.account_key}`)))];
+          return { results: ids.slice(0, limit).map((uid) => ({ uid })), success: true };
+        }
+        return { results: rows.slice(0, args[0] as number), success: true };
+      },
+    };
+    return st;
+  };
+  const batch = async (stmts: { all: () => Promise<unknown> }[]) => {
+    inBatch = true;
+    try {
+      return await Promise.all(stmts.map((x) => x.all()));
+    } finally {
+      inBatch = false;
+    }
+  };
+  return { sqls, db: (opts.batch === false ? { prepare } : { prepare, batch }) as never };
+}
 const safe = (owners: string[], threshold = 1, modules: string[] = [SAFE7579_ADAPTER], recovery: { enabled: boolean; guardians: string[]; threshold: number } = NO_RECOVERY): Extract<SafeRead, { kind: "safe" }> => ({
   kind: "safe",
   owners,
@@ -223,10 +260,9 @@ describe("buildLines", () => {
 
   test("more D1 rows than one reading covers: the reading says it was cut", async () => {
     const rows = [row({}), row({ account_key: "bbbbbbbb-0000", address: B })];
-    let bound = 0;
-    const db = { prepare: (sql: string) => { const st = { bind: (n: number) => ((bound = n), st), all: async () => ({ results: sql.includes("LIMIT") ? [] : rows, success: true }), first: async () => null }; return st; } };
+    const { db } = snapDb(rows);
     const fetchFn = async () => new Response("no", { status: 500 });
-    const r = await computeOwnerReading({ db: db as never, rpcUrls: { 8453: "https://rpc.example", 143: "https://rpc.example" }, fetchFn: fetchFn as never }, Date.now(), 1);
+    const r = await computeOwnerReading({ db, rpcUrls: { 8453: "https://rpc.example", 143: "https://rpc.example" }, fetchFn: fetchFn as never }, Date.now(), 1);
     expect(r.truncated).toEqual({ cap: 1, unread: ["u:u1"] });
     expect(new Set(r.lines.map((l) => l.accountKey))).toEqual(new Set(["aaaaaaaa-0000"]));
   });
@@ -624,14 +660,7 @@ describe("review r2 of #58: one recovery file is one method; an unread chain is 
   test("round 4: one snapshot before the scan: a user with any row past the cap, or only rows past it, is unknown and in the total", async () => {
     // u1: Base row read (passes), Monad row past the cap. u9: only a row past the cap. A test user past it: not counted.
     const rows = [row({}), row({ account_key: "aaaaaaaa-mon", chain_id: 143, address: B }), row({ account_key: "zzzzzzzz-0000", user_id: "u9", address: OTHER }), row({ account_key: "tttttttt-0000", user_id: "t1", address: GUARDIAN, is_test: 1 })];
-    const sqls: string[] = [];
-    const db = {
-      prepare: (sql: string) => {
-        sqls.push(sql);
-        const st = { bind: () => st, all: async () => ({ results: sql.includes("account_owner_sets") ? [] : rows, success: true }), first: async () => null };
-        return st;
-      },
-    };
+    const { db, sqls } = snapDb(rows);
     const fetchFn = async (url: string, init?: RequestInit) => {
       const parsed = JSON.parse(String(init?.body)) as { method?: string; params?: [{ data: `0x${string}` }] };
       if (Array.isArray(parsed)) return new Response(JSON.stringify(parsed.map((p: { id: number }) => ({ id: p.id, result: "0x" }))));
@@ -640,11 +669,11 @@ describe("review r2 of #58: one recovery file is one method; an unread chain is 
       const count = (decodeFunctionData({ abi, data: parsed.params![0].data }).args[0] as readonly unknown[]).length / 6;
       return new Response(JSON.stringify({ result: answer(Array.from({ length: count }, () => (chain === 8453 ? { owners: [PASSKEY_SHARED_SIGNER, OTHER], threshold: 1 } : "none"))) }));
     };
-    const r = await computeOwnerReading({ db: db as never, rpcUrls: { 8453: "https://base.example", 143: "https://monad.example", 1: "https://eth.example" }, fetchFn: fetchFn as never }, Date.now(), 1);
-    // The accounts table is read once (a single snapshot), ordered with a tie-breaker; no query past the cap.
-    expect(sqls.filter((q) => /FROM accounts ORDER BY/.test(q) && !q.includes("account_owner_sets"))).toHaveLength(1);
-    expect(sqls.some((q) => q.includes("OFFSET"))).toBe(false);
-    expect(sqls[0]).toContain("ORDER BY created_at ASC, account_key ASC");
+    const r = await computeOwnerReading({ db, rpcUrls: { 8453: "https://base.example", 143: "https://monad.example", 1: "https://eth.example" }, fetchFn: fetchFn as never }, Date.now(), 1);
+    // The rows and the ids past the cap come from one batch (one snapshot), ordered with a tie-breaker.
+    const acc = sqls.filter((q) => !q.sql.includes("account_owner_sets"));
+    expect(acc).toHaveLength(2);
+    expect(acc.every((q) => q.batched && q.sql.includes("ORDER BY created_at ASC, account_key ASC"))).toBe(true);
     expect(r.truncated).toEqual({ cap: 1, unread: ["u:u1", "u:u9"] });
     expect(r.lines.map((l) => [l.chainId, lineState(l)])).toEqual([[8453, "ok"]]);
     expect(summarize(r.lines, r.unlisted, r.truncated)).toEqual({ below: 0, unknown: 2, ok: 0, total: 2, unread: 0, testBelow: 0 });
@@ -670,6 +699,32 @@ describe("review r2 of #58: one recovery file is one method; an unread chain is 
     expect(lineState(buildLines([row({})], new Map([[8453, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER, OTHER])]])]]))[0])).toBe("ok");
   });
 
+  test("round 5: the account read is bounded: cap + 1 rows, and at most idCap + 1 ids past the cap", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => row({ account_key: `k${String(i).padStart(2, "0")}`, user_id: `u${i}`, address: `0x${(i + 1).toString(16).padStart(40, "0")}` }));
+    const { db, sqls } = snapDb(rows);
+    const snap = await fetchSignerRows(db, 3, 5);
+    const rowsQ = sqls.find((q) => !q.sql.includes("DISTINCT"))!;
+    const idsQ = sqls.find((q) => q.sql.includes("DISTINCT"))!;
+    expect(rowsQ.sql).toContain("LIMIT ?");
+    expect(rowsQ.args).toEqual([4]);
+    expect(idsQ.sql).toMatch(/OFFSET \?\).*LIMIT \?$/s);
+    expect(idsQ.args).toEqual([3, 6]);
+    expect(snap.rows).toHaveLength(4);
+    // 9 users past the cap, more than idCap 5: not a list to trust, every user is unknown.
+    expect(snap.pastCap).toBeNull();
+    // Within idCap: the list, test rows left out.
+    const few = await fetchSignerRows(snapDb([...rows.slice(0, 4), row({ account_key: "t", user_id: "tt", is_test: 1 })]).db, 3, 5);
+    expect(few.pastCap).toEqual(["u:u3"]);
+    // No batch, no single snapshot: no list either.
+    expect((await fetchSignerRows(snapDb(rows, { batch: false }).db, 3, 5)).pastCap).toBeNull();
+    // In the reading (default idCap): the 9 users past the cap are named, each unknown and in the total.
+    const r = await computeOwnerReading({ db: snapDb(rows).db, rpcUrls: {}, fetchFn: (async () => new Response("no", { status: 500 })) as never }, Date.now(), 3);
+    expect(r.truncated?.unread).toHaveLength(9);
+    expect(summarize(r.lines, r.unlisted, r.truncated)).toMatchObject({ ok: 0, below: 0, unknown: 12, total: 12 });
+    // A cut reading without that list: every user read is unknown, none passes.
+    expect(summarize(r.lines, r.unlisted, { cap: 3 })).toMatchObject({ ok: 0, below: 0, unknown: 3 });
+  });
+
   test("round 4: a URL configured for two chains is probed once per chain per scan (identity is per chain)", async () => {
     const probes: string[] = [];
     const fetchFn = async (url: string, init?: RequestInit) => {
@@ -683,8 +738,8 @@ describe("review r2 of #58: one recovery file is one method; an unread chain is 
       const count = (decodeFunctionData({ abi, data: parsed.params![0].data }).args[0] as readonly unknown[]).length / 6;
       return new Response(JSON.stringify({ result: answer(Array.from({ length: count }, () => ({ owners: [PASSKEY_SHARED_SIGNER, OTHER], threshold: 1 }))) }));
     };
-    const db = { prepare: (sql: string) => { const st = { bind: () => st, all: async () => ({ results: sql.includes("account_owner_sets") ? [] : [row({})], success: true }), first: async () => null }; return st; } };
-    const r = await computeOwnerReading({ db: db as never, rpcUrls: { 8453: "https://same.example", 143: "https://same.example" }, fetchFn: fetchFn as never }, Date.now());
+    const { db } = snapDb([row({})]);
+    const r = await computeOwnerReading({ db, rpcUrls: { 8453: "https://same.example", 143: "https://same.example" }, fetchFn: fetchFn as never }, Date.now());
     expect(probes.filter((u) => u === "https://same.example")).toHaveLength(2);
     // It serves Base: read there, refused for Monad.
     expect(r.lines.find((l) => l.chainId === 8453)?.chain?.kind).toBe("safe");
