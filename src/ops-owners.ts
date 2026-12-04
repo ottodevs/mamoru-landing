@@ -50,9 +50,10 @@ export function summarize(lines: readonly OwnerLine[], unlisted: OwnerReading["u
   let unread = 0;
   const who = (l: OwnerLine) => (l.userId ? `u:${l.userId}` : `a:${l.accountKey}`);
   const missed = new Set((unlisted ?? []).flatMap((u) => u.addresses ?? []));
-  // A user with a row past the scan cap has a Safe that was not read; unlisted past the cap, every user.
-  const cut = truncated ? (truncated.users ? new Set(truncated.users) : null) : new Set<string>();
-  const pastCap = (l: OwnerLine) => cut === null || (!!l.userId && cut.has(l.userId));
+  // A user with a row past the scan cap has a Safe that was not read: unknown and in the total, read lines or not.
+  // A cut reading without that list (older shape) makes every user unknown.
+  const cut = truncated ? (truncated.unread ? new Set(truncated.unread) : null) : new Set<string>();
+  const pastCap = (l: OwnerLine) => cut === null || cut.has(who(l));
   for (const l of lines) {
     const s = lineState(l);
     if (l.isTest) {
@@ -64,6 +65,7 @@ export function summarize(lines: readonly OwnerLine[], unlisted: OwnerReading["u
     if (s === "ok") fine.add(who(l));
     if (s === "below") below.add(who(l));
   }
+  for (const u of cut ?? []) unknown.add(u);
   for (const u of below) unknown.delete(u);
   const ok = [...fine].filter((u) => !below.has(u) && !unknown.has(u)).length;
   return { below: below.size, unknown: unknown.size, ok, total: below.size + unknown.size + ok, unread, testBelow: testBelow.size };
