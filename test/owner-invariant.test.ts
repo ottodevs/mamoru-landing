@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, parseAbi } from "viem";
-import { lineState, ownersSection, passkeyCopies, sortLines, summarize } from "../src/ops-owners";
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, parseAbi, toFunctionSelector } from "viem";
+import { lineState, ownersSection, passkeyCopies, sortLines, summarize, unlistedNote } from "../src/ops-owners";
 import {
   buildLines,
   clearOwnerCache,
@@ -15,11 +15,14 @@ import {
   PASSKEY_SHARED_SIGNER,
   parseOwnerAggregate,
   RECOVERY_MODULE,
+  RECOVERY_MODULE_CODEHASH,
+  RECOVERY_MODULE_READS,
   readSafes,
   REFRESH_MIN_MS,
   SAFE7579_ADAPTER,
   type SafeRead,
   type SignerRow,
+  unlistedUnread,
 } from "../src/owner-invariant";
 
 const abi = parseAbi([
@@ -175,11 +178,28 @@ describe("buildLines", () => {
     expect(lines[1].passkey).toEqual({ be: null, bs: null });
   });
 
-  test("an address a chain did not answer is 'not read', never 'no owners', on its own chain and on the others", () => {
+  test("an address a chain did not answer is 'not read' on its own chain; on a chain without its row it is counted, not listed", () => {
     const lines = buildLines([row({})], new Map([[8453, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER])]])]]));
-    expect(lines.map((l) => [l.chainId, lineState(l)])).toEqual([[8453, "below"], [143, "unread"], [1, "unread"]]);
+    expect(lines.map((l) => [l.chainId, lineState(l)])).toEqual([[8453, "below"]]);
     const none = buildLines([row({})], new Map());
-    expect(none.map((l) => [l.chainId, l.d1 === null, lineState(l)])).toEqual([[8453, false, "unread"], [143, true, "unread"], [1, true, "unread"]]);
+    expect(none.map((l) => [l.chainId, l.d1 === null, lineState(l)])).toEqual([[8453, false, "unread"]]);
+    expect(unlistedUnread([row({})], new Map())).toEqual([{ chainId: 143, count: 1 }, { chainId: 1, count: 1 }]);
+  });
+
+  test("no Ethereum RPC answering, or nothing on Ethereum: no Ethereum line per account, one count at most", () => {
+    const rows = [row({}), row({ account_key: "bbbbbbbb-0000", user_id: "u2", address: B }), row({ account_key: "aaaaaaaa-mon", chain_id: 143, address: A })];
+    const base = new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER])], [B, safe([PASSKEY_SHARED_SIGNER])]]);
+    const monad = new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER])], [B, { kind: "none" }]]);
+    // Ethereum did not answer at all (no RPC configured, public hosts disagreeing).
+    const unread = new Map([[8453, base], [143, monad]]);
+    expect(buildLines(rows, unread).some((l) => l.chainId === 1)).toBe(false);
+    expect(unlistedUnread(rows, unread)).toEqual([{ chainId: 1, count: 2 }]);
+    expect(unlistedNote(unlistedUnread(rows, unread))).toBe(" Ethereum did not answer for 2 addresses without an account row there; a Safe there would not be counted.");
+    // Ethereum answered: no code at either address. No line and no count.
+    const read = new Map([[8453, base], [143, monad], [1, new Map<string, SafeRead>([[A, { kind: "none" }], [B, { kind: "none" }]])]]);
+    expect(buildLines(rows, read).some((l) => l.chainId === 1)).toBe(false);
+    expect(unlistedUnread(rows, read)).toEqual([]);
+    expect(unlistedNote(unlistedUnread(rows, read))).toBe("");
   });
 
   test("more D1 rows than one reading covers: the reading says it was cut", async () => {
@@ -292,7 +312,7 @@ describe("loadOwnerReading: cache an hour, refresh throttled on the Worker", () 
 
 describe("ownersSection", () => {
   const lines = buildLines(
-    [row({}), row({ account_key: "bbbbbbbb-0000", address: B }), row({ account_key: "cccccccc-0000", address: OTHER, is_test: 1 })],
+    [row({}), row({ account_key: "bbbbbbbb-0000", user_id: "u2", address: B }), row({ account_key: "cccccccc-0000", user_id: "u3", address: OTHER, is_test: 1 })],
     new Map([
       [8453, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER])], [B, safe([PASSKEY_SHARED_SIGNER, OTHER])], [OTHER, safe([PASSKEY_SHARED_SIGNER])]])],
       [143, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER])], [B, { kind: "none" }], [OTHER, { kind: "none" }]])],
@@ -303,6 +323,22 @@ describe("ownersSection", () => {
 
   test("count of accounts below the minimum: per account, not per chain; test accounts apart", () => {
     expect(summarize(lines)).toEqual({ below: 1, deployed: 2, unread: 0, testBelow: 1 });
+  });
+
+  test("one user's Base and Monad rows (two account keys, one user id) are one account: Base ok, Monad below is 1 of 1", () => {
+    const rows = [row({ account_key: "base-u1", address: A }), row({ account_key: "monad-u1", chain_id: 143, address: B })];
+    const reads = new Map([
+      [8453, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER, OTHER])], [B, { kind: "none" }]])],
+      [143, new Map<string, SafeRead>([[A, { kind: "none" }], [B, safe([PASSKEY_SHARED_SIGNER])]])],
+      [1, new Map<string, SafeRead>([[A, { kind: "none" }], [B, { kind: "none" }]])],
+    ]);
+    const l = buildLines(rows, reads);
+    expect(summarize(l)).toEqual({ below: 1, deployed: 1, unread: 0, testBelow: 0 });
+    const now = 1_800_000_000_000;
+    expect(ownersSection({ reading: { asOf: new Date(now).toISOString(), lines: l, chains: [] }, storedAt: now }, new Map(), { csrf: "t", now }).html).toContain("1 of 1 account below the minimum");
+    // Test rows stay apart, per user too.
+    const t = buildLines(rows.map((r) => ({ ...r, is_test: 1 })), reads);
+    expect(summarize(t)).toEqual({ below: 0, deployed: 0, unread: 0, testBelow: 1 });
   });
 
   test("sorted by balance, accounts without a figure last", () => {
@@ -328,6 +364,18 @@ describe("ownersSection", () => {
     expect(refused).toContain("Not refreshed");
     const cut = ownersSection({ ...load, reading: { ...load.reading, truncated: { cap: 2000 } } }, held, { csrf: "tok", now }).html;
     expect(cut).toContain("only the oldest 2,000 accounts");
+  });
+});
+
+describe("recovery module: same address and ABI as ottodevs/mamoru packages/account/guardian", () => {
+  test("address, code hash and the read selectors", () => {
+    expect(RECOVERY_MODULE).toBe("0x088f6cfD8BB1dDb1BB069CCb3fc1A98927D233f2".toLowerCase());
+    expect(RECOVERY_MODULE_CODEHASH).toBe("0xd1d497d06956a300c318dd3df28e7cbaf64dc509bf9e8674753c4f69fd50746a");
+    expect(RECOVERY_MODULE_READS).toEqual(["function getGuardians(address _wallet) view returns (address[])", "function threshold(address _wallet) view returns (uint256)"]);
+    // getGuardians(address) and threshold(address): what the call data sends to the module.
+    expect(RECOVERY_MODULE_READS.map((f) => toFunctionSelector(f))).toEqual(["0xf18858ab", "0xc86ec2bf"]);
+    const sent = (decodeFunctionData({ abi, data: ownerCallData([A]) }).args[0] as readonly { target: string; callData: string }[]).slice(4);
+    expect(sent.map((c) => [c.target.toLowerCase(), c.callData.slice(0, 10)])).toEqual([[RECOVERY_MODULE, "0xf18858ab"], [RECOVERY_MODULE, "0xc86ec2bf"]]);
   });
 });
 

@@ -22,30 +22,35 @@ export function lineState(line: OwnerLine): LineState {
 }
 
 export interface OwnerSummary {
-  /** Accounts (not test) with at least one deployed chain below the minimum. */
+  /** Users (not test) with at least one deployed chain below the minimum. */
   below: number;
-  /** Accounts (not test) with a Safe read on at least one chain. */
+  /** Users (not test) with a Safe read on at least one chain. */
   deployed: number;
   /** Lines (not test) whose chain could not be read. */
   unread: number;
-  /** Test accounts below the minimum: listed, not counted above. */
+  /** Test users below the minimum: listed, not counted above. */
   testBelow: number;
 }
 
+/**
+ * Counted per user, not per account row: one user's Base and Monad accounts are separate D1 rows (separate account keys)
+ * under the same `user_id`, and they are one account to the person. A row without a user id counts on its own.
+ */
 export function summarize(lines: readonly OwnerLine[]): OwnerSummary {
   const below = new Set<string>();
   const testBelow = new Set<string>();
   const deployed = new Set<string>();
   let unread = 0;
+  const who = (l: OwnerLine) => (l.userId ? `u:${l.userId}` : `a:${l.accountKey}`);
   for (const l of lines) {
     const s = lineState(l);
     if (l.isTest) {
-      if (s === "below") testBelow.add(l.accountKey);
+      if (s === "below") testBelow.add(who(l));
       continue;
     }
     if (s === "unread") unread += 1;
-    if (s === "below" || s === "ok") deployed.add(l.accountKey);
-    if (s === "below") below.add(l.accountKey);
+    if (s === "below" || s === "ok") deployed.add(who(l));
+    if (s === "below") below.add(who(l));
   }
   return { below: below.size, deployed: deployed.size, unread, testBelow: testBelow.size };
 }
@@ -117,6 +122,14 @@ function row(l: OwnerLine, held: ReadonlyMap<string, Held>): string {
   return `<tr><td><span class="c-mono" style="white-space:nowrap" title="${esc(l.address)}">${esc(l.accountKey.slice(0, 8))}</span> ${tags}</td><td>${esc(chainName(l.chainId))}</td><td>${state}</td><td>${methods}</td><td>${recoveryCell(safe, s)}</td><td>${balance}</td><td>${owners}</td><td>${safe ? safe.threshold : "—"}</td><td>${d1Cell(l, safe)}</td></tr>`;
 }
 
+/** One sentence per chain for the addresses without a D1 row there that it did not answer for; "" when none. */
+export function unlistedNote(unlisted: readonly { chainId: number; count: number }[] | undefined): string {
+  return (unlisted ?? [])
+    .filter((u) => u.count > 0)
+    .map((u) => ` ${chainName(u.chainId)} did not answer for ${u.count} address${u.count === 1 ? "" : "es"} without an account row there; a Safe there would not be counted.`)
+    .join("");
+}
+
 export function ownersSection(load: OwnerLoad, held: ReadonlyMap<string, Held>, opts: { csrf: string; now: number }): SectionView {
   const r = load.reading;
   const sum = summarize(r.lines);
@@ -125,7 +138,7 @@ export function ownersSection(load: OwnerLoad, held: ReadonlyMap<string, Held>, 
   // The button is off until the Worker would accept a refresh; the Worker refuses one earlier whatever the page sends.
   const refresh = `<form method="post" action="/ops/accounts/owners/refresh" data-ops-form>${csrfField(opts.csrf)}<button class="link" type="submit"${cooling ? ` disabled title="${esc(`Available from ${when(new Date(until).toISOString())}`)}"` : ""}>Refresh</button></form>`;
   const head = `<header class="pg-head"><h1>Signing methods</h1><div class="asof">As of <time datetime="${esc(r.asOf)}">${esc(when(r.asOf))}</time>${refresh}</div></header>`;
-  const headline = `<p class="rg-lead"><b class="${sum.below ? "rg-bad" : ""}">${sum.below} of ${sum.deployed} account${sum.deployed === 1 ? "" : "s"} below the minimum</b>: on every chain its Safe is deployed on, an account needs two signers, or one signer and one recovery method.${sum.unread ? ` ${sum.unread} account-chain pair${sum.unread === 1 ? " was" : "s were"} not read.` : ""}${sum.testBelow ? ` Test accounts below it, not counted: ${sum.testBelow}.` : ""}</p>`;
+  const headline = `<p class="rg-lead"><b class="${sum.below ? "rg-bad" : ""}">${sum.below} of ${sum.deployed} account${sum.deployed === 1 ? "" : "s"} below the minimum</b>: on every chain its Safe is deployed on, an account needs two signers, or one signer and one recovery method.${sum.unread ? ` ${sum.unread} account-chain pair${sum.unread === 1 ? " was" : "s were"} not read.` : ""}${unlistedNote(r.unlisted)}${sum.testBelow ? ` Test accounts below it, not counted: ${sum.testBelow}.` : ""}</p>`;
   const names = OWNER_CHAINS.map((c) => c.name);
   const chainList = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names.join("");
   const notes = `<p class="rg-lead">Read from each Safe (owners, threshold, modules, and the recovery module's guardians while it is enabled) on ${chainList}, beside what D1 records: the signers each Safe was created with, the owner set the account should hold, and the passkey's copies. Kept for an hour; a refresh is accepted every ${Math.round((until - load.storedAt) / 60_000)} minutes.${cooling ? ` Next refresh from ${esc(when(new Date(until).toISOString()))}.` : ""}</p>`;
