@@ -312,25 +312,50 @@ export interface SignerRow {
 
 const BASE_COLS = "account_key, user_id, chain_id, address, owners_json";
 
+/** Ids of users past the cap read at most; one more than this and every user counts as unknown. */
+export const PAST_CAP_ID_CAP = 5_000;
+
+export interface SignerSnapshot {
+  /** The oldest rows, at most `cap` + 1 (one more than the cap says the list was cut). */
+  rows: SignerRow[];
+  /**
+   * Who has a row past the cap (`ownerOf` keys, test rows left out where D1 says which), from the same snapshot as
+   * `rows`. null when it cannot be trusted: more than `idCap` ids, or no batch to read both in one snapshot.
+   */
+  pastCap: string[] | null;
+}
+
+const ORDER = "ORDER BY created_at ASC, account_key ASC";
+
 /**
- * Every row of D1 `accounts`, oldest first (account key breaks ties, so the cut is the same every time): one snapshot,
- * taken once before the scan. The scan reads the first `cap`; every user with a row past it is counted from this same
- * snapshot, never from a second query that could see the table after it moved.
+ * Rows of D1 `accounts` for one scan, bounded: the oldest `cap` + 1 rows (account key breaks ties, so the cut is the
+ * same every time), and, in the same `db.batch` (one snapshot), only the ids of users with a row past the cap, at most
+ * `idCap` + 1 of them. Never the whole table.
  */
-export async function fetchSignerRows(db: D1Db): Promise<SignerRow[]> {
-  const q = (cols: string) => db.prepare(`SELECT ${cols} FROM accounts ORDER BY created_at ASC, account_key ASC`);
+export async function fetchSignerRows(db: D1Db, cap = ROW_CAP, idCap = PAST_CAP_ID_CAP): Promise<SignerSnapshot> {
+  const uid = `CASE WHEN user_id IS NOT NULL AND user_id != '' THEN 'u:' || user_id ELSE 'a:' || account_key END`;
+  const read = async (cols: string, testCol: boolean): Promise<{ rows: SignerRow[]; pastCap: string[] | null }> => {
+    const rowsQ = db.prepare(`SELECT ${cols} FROM accounts ${ORDER} LIMIT ?`).bind(cap + 1);
+    const idsQ = db
+      .prepare(`SELECT DISTINCT uid FROM (SELECT ${uid} AS uid${testCol ? ", is_test" : ""} FROM accounts ${ORDER} LIMIT -1 OFFSET ?)${testCol ? " WHERE is_test IS NOT 1" : ""} LIMIT ?`)
+      .bind(cap, idCap + 1);
+    if (!db.batch) return { rows: (await rowsQ.all<SignerRow>()).results, pastCap: null };
+    const [r, ids] = await db.batch<unknown>([rowsQ, idsQ]);
+    const list = (ids.results as { uid: string }[]).map((x) => x.uid);
+    return { rows: r.results as SignerRow[], pastCap: list.length > idCap ? null : list };
+  };
   try {
-    return (await q(`${BASE_COLS}, env, is_test, passkey_backup_eligible, passkey_backed_up`).all<SignerRow>()).results;
+    return await read(`${BASE_COLS}, env, is_test, passkey_backup_eligible, passkey_backed_up`, true);
   } catch {
     // Before the passkey flag columns: flags unknown.
   }
   try {
-    const { results } = await q(`${BASE_COLS}, env, is_test`).all<SignerRow>();
-    return results.map((r) => ({ ...r, passkey_backup_eligible: null, passkey_backed_up: null }));
+    const got = await read(`${BASE_COLS}, env, is_test`, true);
+    return { ...got, rows: got.rows.map((r) => ({ ...r, passkey_backup_eligible: null, passkey_backed_up: null })) };
   } catch {
     // Before the env/is_test columns: every row reads as prod, not test (same fallback as d1-infra.ts).
-    const { results } = await q(BASE_COLS).all<Omit<SignerRow, "env" | "is_test">>();
-    return results.map((r) => ({ ...r, env: "prod", is_test: 0, passkey_backup_eligible: null, passkey_backed_up: null }));
+    const got = await read(BASE_COLS, false);
+    return { ...got, rows: got.rows.map((r) => ({ ...r, env: "prod", is_test: 0, passkey_backup_eligible: null, passkey_backed_up: null })) };
   }
 }
 
@@ -531,7 +556,8 @@ export interface OwnerSources {
 }
 
 export async function computeOwnerReading(src: OwnerSources, now = Date.now(), cap = ROW_CAP): Promise<OwnerReading> {
-  const all = src.db ? await fetchSignerRows(src.db) : [];
+  const snap: SignerSnapshot = src.db ? await fetchSignerRows(src.db, cap) : { rows: [], pastCap: [] };
+  const all = snap.rows;
   const rows = all.slice(0, cap);
   const sets = src.db ? await fetchOwnerSets(src.db, cap) : new Map<string, OwnerSet>();
   const addresses = [...new Set(rows.map((r) => lower(r.address)))];
@@ -545,7 +571,8 @@ export async function computeOwnerReading(src: OwnerSources, now = Date.now(), c
     asOf: new Date(now).toISOString(),
     lines: buildLines(rows, reads, OWNER_CHAINS, sets),
     unlisted: unlistedUnread(rows, reads, OWNER_CHAINS),
-    ...(all.length > cap ? { truncated: { cap, unread: [...new Set(all.slice(cap).filter((r) => r.is_test !== 1).map(ownerOf))] } } : {}),
+    // Past the cap: the users the snapshot names, each unknown; no trusted list, every user unknown (no `unread`).
+    ...(all.length > cap ? { truncated: snap.pastCap ? { cap, unread: snap.pastCap } : { cap } } : {}),
     chains: OWNER_CHAINS.map((c) => ({ chainId: c.chainId, asked: addresses.length, answered: reads.get(c.chainId)?.size ?? 0 })),
   };
 }
