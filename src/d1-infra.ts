@@ -21,8 +21,6 @@ export interface D1PreparedStatement {
 /** Minimal shape of the Cloudflare D1Database binding this file needs. */
 export interface D1Db {
   prepare(query: string): D1PreparedStatement;
-  /** Several statements in one implicit transaction: one snapshot. Optional so test doubles can leave it out. */
-  batch?<T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
 }
 
 export type AccountRow = {
