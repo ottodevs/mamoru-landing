@@ -1,7 +1,8 @@
 // otto/mamoru#485: "View as user". From an account's drawer an operator opens that account's Home and Portfolio in the
 // app, read-only, exactly as its owner sees them. This Worker inserts one row in ops_views (the table belongs to
 // ottodevs/mamoru, migrations/d1/XXXX_ops_views.sql): the token's hash, the account, who asked and when. The row is the
-// record of the view; the app stamps when it was opened. The link goes only to the operator who asked, in the redirect
+// record of the view; the app stamps when it was opened. The row names the app (prod or beta, which share D1) the view
+// opens on, the account's own; the app refuses it anywhere else. The link goes only to the operator who asked, in the redirect
 // to the app, and lives in the URL fragment, which the browser never sends to a server. It works once, for ten minutes;
 // the view it opens refuses every write (apps/mamoru-app/src/api/auth/ops-view.ts).
 import type { D1Db } from "./d1-infra";
@@ -35,8 +36,8 @@ export async function issueView(db: D1Db, o: { accountKey: string; env: string; 
   let row: { token_hash: string } | null;
   try {
     row = await db
-      .prepare("INSERT INTO ops_views (token_hash, account_key, viewer, created_at, expires_at) VALUES (?, ?, ?, ?, ?) RETURNING token_hash")
-      .bind(await viewLinkHash(token), o.accountKey, o.viewer, created, created + VIEW_LINK_TTL_SECONDS)
+      .prepare("INSERT INTO ops_views (token_hash, account_key, viewer, env, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING token_hash")
+      .bind(await viewLinkHash(token), o.accountKey, o.viewer, o.env, created, created + VIEW_LINK_TTL_SECONDS)
       .first<{ token_hash: string }>();
   } catch (e) {
     if (/no such table/i.test(e instanceof Error ? e.message : String(e))) throw new ViewTableMissing();

@@ -8,7 +8,7 @@ import { A, capsDb } from "./account-caps-fixture";
 // otto/mamoru#485: "View as user" from an account's drawer. Gated like every /ops route; the link is made on request,
 // recorded with who asked, and shown once; only its hash is stored.
 
-const VIEWS = `CREATE TABLE ops_views (token_hash TEXT PRIMARY KEY CHECK (length(token_hash) = 64), account_key TEXT NOT NULL, viewer TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, opened_at INTEGER, CHECK (expires_at > created_at AND expires_at - created_at <= 600));`;
+const VIEWS = `CREATE TABLE ops_views (token_hash TEXT PRIMARY KEY CHECK (length(token_hash) = 64), account_key TEXT NOT NULL, viewer TEXT NOT NULL, env TEXT NOT NULL CHECK (env IN ('prod', 'beta')), created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, opened_at INTEGER, CHECK (expires_at > created_at AND expires_at - created_at <= 600));`;
 
 function viewsDb(table = true) {
   const db = capsDb();
@@ -32,7 +32,7 @@ const get = (path: string, cookie = "") => new Request(`https://mamoru.lol${path
 const post = (path: string, body: URLSearchParams, cookie = "") =>
   new Request(`https://mamoru.lol${path}`, { method: "POST", headers: { ...(cookie ? { cookie } : {}), "content-type": "application/x-www-form-urlencoded" }, body: body.toString() });
 const csrfOf = (html: string) => html.match(/name="csrf" value="([^"]+)"/)![1]!;
-const rows = (db: ReturnType<typeof viewsDb>) => db.raw.query("SELECT * FROM ops_views").all() as { token_hash: string; account_key: string; viewer: string; created_at: number; expires_at: number; opened_at: number | null }[];
+const rows = (db: ReturnType<typeof viewsDb>) => db.raw.query("SELECT * FROM ops_views").all() as { token_hash: string; account_key: string; viewer: string; env: string; created_at: number; expires_at: number; opened_at: number | null }[];
 
 async function signedIn(db: ReturnType<typeof viewsDb>) {
   const { env, cookie } = await opsEnv(db);
@@ -43,6 +43,15 @@ async function signedIn(db: ReturnType<typeof viewsDb>) {
 describe("view as user", () => {
   test("the hash of a token is the one the app looks up (same vector in ottodevs/mamoru)", async () => {
     expect(await viewLinkHash("A".repeat(43))).toBe("555a74bf2e366e60c354cd1f364b67db2f3b6f44c7833df6b64cae622d3baa4f");
+  });
+
+  test("a beta account gets a link to the beta app, recorded as beta", async () => {
+    const db = viewsDb();
+    db.raw.exec("UPDATE accounts SET env = 'beta' WHERE account_key = '" + A + "'");
+    const { env, cookie, csrf } = await signedIn(db);
+    const html = await (await worker.fetch(post("/ops/accounts/view", new URLSearchParams({ csrf, key: A.slice(0, 8) }), cookie), env)).text();
+    expect(html).toMatch(/href="https:\/\/beta\.mamoru\.lol\/ops-view#[A-Za-z0-9_-]{43}"/);
+    expect(rows(db)[0]!.env).toBe("beta");
   });
 
   test("an account with no prod or beta environment gets no link", async () => {
@@ -75,6 +84,7 @@ describe("view as user", () => {
     expect(row!.token_hash).toBe(await viewLinkHash(m![1]!));
     expect(row!.account_key).toBe(A);
     expect(row!.viewer).toBe("ottodevs@gmail.com");
+    expect(row!.env).toBe("prod");
     expect(row!.opened_at).toBeNull();
     expect(row!.created_at).toBeGreaterThanOrEqual(before);
     expect(row!.expires_at - row!.created_at).toBe(VIEW_LINK_TTL_SECONDS);
