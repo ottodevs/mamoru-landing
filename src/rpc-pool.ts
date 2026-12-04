@@ -314,13 +314,6 @@ export async function readPooled<T>(
   }
 }
 
-/**
- * The chain id each RPC URL served, kept for the isolate's life (a URL does not change chains). Only settled numbers
- * are kept here, never a promise another request started; within one run `chainGate` asks each URL once.
- */
-const chainIds = new Map<string, number>();
-export const clearChainIds = (): void => chainIds.clear();
-
 async function askChainId(url: string, fetchFn: (url: string, init?: RequestInit) => Promise<Response>, signal?: AbortSignal): Promise<number> {
   const timeout = AbortSignal.timeout(3_000);
   const res = await fetchFn(url, {
@@ -337,23 +330,19 @@ async function askChainId(url: string, fetchFn: (url: string, init?: RequestInit
 
 /**
  * For one run on one chain: `check(url)` resolves once that RPC is known to serve `chainId` (eth_chainId, asked once
- * per URL and kept), and throws "wrong chain" otherwise, a hard failure that drops the RPC for the run at once. An
- * answer from an RPC on another chain is never taken (sibling Safes share an address across chains). A failed ask is
- * not kept: the next run asks again.
+ * per URL per run, never kept across runs: a gateway can fail over to another chain between scans), and throws "wrong
+ * chain" otherwise, a hard failure that drops the RPC for the run at once. An answer from an RPC on another chain is
+ * never taken (sibling Safes share an address across chains).
  */
 export function chainGate(chainId: number, fetchFn: (url: string, init?: RequestInit) => Promise<Response>, signal?: AbortSignal): (url: string) => Promise<void> {
   const inRun = new Map<string, Promise<number>>();
   return async (url) => {
-    let got = chainIds.get(url);
-    if (got === undefined) {
-      let p = inRun.get(url);
-      if (!p) {
-        p = askChainId(url, fetchFn, signal);
-        inRun.set(url, p);
-      }
-      got = await p;
-      chainIds.set(url, got);
+    let p = inRun.get(url);
+    if (!p) {
+      p = askChainId(url, fetchFn, signal);
+      inRun.set(url, p);
     }
+    const got = await p;
     if (got !== chainId) throw new Error(`wrong chain ${got}`);
   };
 }

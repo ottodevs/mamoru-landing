@@ -8,17 +8,17 @@
 
 import { money } from "./console-data";
 import { csrfField, type SectionView, when } from "./ops";
-import { lineFileOwners, lineMethods, nextRefreshAt, OWNER_CHAINS, type OwnerLine, type OwnerLoad, type OwnerReading, type OwnerSet, type PasskeyFlags, RECOVERY_MODULE, recoveryWorks, SAFE7579_ADAPTER, type SafeRead, signerKind } from "./owner-invariant";
+import { lineFileOwners, lineMethods, lineVerdict, nextRefreshAt, OWNER_CHAINS, type OwnerLine, type OwnerLoad, type OwnerReading, type OwnerSet, type PasskeyFlags, RECOVERY_MODULE, recoveryWorks, SAFE7579_ADAPTER, type SafeRead, signerKind } from "./owner-invariant";
 import { esc } from "./text";
 
 export type Held = { held: number; floor: boolean };
 
-export type LineState = "below" | "ok" | "undeployed" | "unread";
+export type LineState = "below" | "ok" | "unproven" | "undeployed" | "unread";
 
 export function lineState(line: OwnerLine): LineState {
   if (!line.chain) return "unread";
   if (line.chain.kind === "none") return "undeployed";
-  return lineMethods({ ...line, chain: line.chain }).ok ? "ok" : "below";
+  return lineVerdict({ ...line, chain: line.chain });
 }
 
 export interface OwnerSummary {
@@ -42,7 +42,7 @@ export interface OwnerSummary {
  * with any chain not read (a line, or an address in `unlisted`) is unknown unless a chain read shows it below: an
  * unread chain can hide a Safe below the minimum, so it never counts as a pass.
  */
-export function summarize(lines: readonly OwnerLine[], unlisted: OwnerReading["unlisted"] = []): OwnerSummary {
+export function summarize(lines: readonly OwnerLine[], unlisted: OwnerReading["unlisted"] = [], truncated?: OwnerReading["truncated"]): OwnerSummary {
   const below = new Set<string>();
   const testBelow = new Set<string>();
   const fine = new Set<string>();
@@ -50,6 +50,9 @@ export function summarize(lines: readonly OwnerLine[], unlisted: OwnerReading["u
   let unread = 0;
   const who = (l: OwnerLine) => (l.userId ? `u:${l.userId}` : `a:${l.accountKey}`);
   const missed = new Set((unlisted ?? []).flatMap((u) => u.addresses ?? []));
+  // A user with a row past the scan cap has a Safe that was not read; unlisted past the cap, every user.
+  const cut = truncated ? (truncated.users ? new Set(truncated.users) : null) : new Set<string>();
+  const pastCap = (l: OwnerLine) => cut === null || (!!l.userId && cut.has(l.userId));
   for (const l of lines) {
     const s = lineState(l);
     if (l.isTest) {
@@ -57,7 +60,7 @@ export function summarize(lines: readonly OwnerLine[], unlisted: OwnerReading["u
       continue;
     }
     if (s === "unread") unread += 1;
-    if (s === "unread" || missed.has(l.address)) unknown.add(who(l));
+    if (s === "unread" || s === "unproven" || missed.has(l.address) || pastCap(l)) unknown.add(who(l));
     if (s === "ok") fine.add(who(l));
     if (s === "below") below.add(who(l));
   }
@@ -127,7 +130,7 @@ function row(l: OwnerLine, held: ReadonlyMap<string, Held>): string {
   const extra = safe ? safe.modules.filter((x) => x !== SAFE7579_ADAPTER && x !== RECOVERY_MODULE).length + (safe.moreModules ? 1 : 0) : 0;
   const owners = safe ? `${signers(safe.owners, l.ownerSet)}${extra ? ` <span class="dim">· ${extra}${safe.moreModules ? "+" : ""} other module${extra === 1 ? "" : "s"}</span>` : ""}` : `<span class="dim">${s === "undeployed" ? "not deployed" : "not read"}</span>`;
   const state =
-    s === "below" ? chip("Below minimum", "bad") : s === "ok" ? chip("OK", "good") : s === "undeployed" ? chip("Not deployed") : chip("Not read", "warn");
+    s === "below" ? chip("Below minimum", "bad") : s === "ok" ? chip("OK", "good") : s === "unproven" ? chip("Unproven", "warn") : s === "undeployed" ? chip("Not deployed") : chip("Not read", "warn");
   const methods = m ? `${m.total}${m.recovery ? ` <span class="dim">(${m.recovery} recovery)</span>` : ""}` : "—";
   const h = held.get(l.accountKey);
   const balance = h ? esc(`${h.floor ? "≥ " : ""}${money(h.held)}`) : '<span class="dim">n/a</span>';
@@ -149,7 +152,7 @@ export function ownersSection(load: OwnerLoad, held: ReadonlyMap<string, Held>, 
     const note = `<div class="notice" role="status"><p>A first reading is being taken. Look again in a minute.</p></div>`;
     return { section: "owners", title: "Signing methods", html: `<header class="pg-head"><h1>Signing methods</h1></header>${note}` };
   }
-  const sum = summarize(r.lines, r.unlisted);
+  const sum = summarize(r.lines, r.unlisted, r.truncated);
   const until = nextRefreshAt(load.storedAt);
   const cooling = opts.now < until;
   // The button is off until the Worker would accept a refresh; the Worker refuses one earlier whatever the page sends.
@@ -157,13 +160,13 @@ export function ownersSection(load: OwnerLoad, held: ReadonlyMap<string, Held>, 
   const head = `<header class="pg-head"><h1>Signing methods</h1><div class="asof">As of <time datetime="${esc(r.asOf)}">${esc(when(r.asOf))}</time>${refresh}</div></header>`;
   // An account with a chain not read is unknown, never a pass: it is named in the headline beside the ones below.
   const unknown = sum.unknown
-    ? `, <b class="rg-bad">${sum.unknown} unknown</b> (a chain was not read for ${sum.unknown === 1 ? "it" : "them"}, so ${sum.unknown === 1 ? "it does" : "they do"} not count as meeting it)`
+    ? `, <b class="rg-bad">${sum.unknown} unknown</b> (a chain or an account row was not read, or an owner's source is not on record, so two independent methods are not proven and ${sum.unknown === 1 ? "it does" : "they do"} not count as meeting it)`
     : "";
   const headline = `<p class="rg-lead"><b class="${sum.below ? "rg-bad" : ""}">${sum.below} of ${sum.total} account${sum.total === 1 ? "" : "s"} below the minimum</b>${unknown}, ${sum.ok} meeting it: on every chain its Safe is deployed on, an account needs two signers, or one signer and one recovery method.${sum.unread ? ` ${sum.unread} account-chain pair${sum.unread === 1 ? " was" : "s were"} not read.` : ""}${unlistedNote(r.unlisted)}${sum.testBelow ? ` Test accounts below it, not counted: ${sum.testBelow}.` : ""}</p>`;
   const names = OWNER_CHAINS.map((c) => c.name);
   const chainList = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names.join("");
   const notes = `<p class="rg-lead">Read from each Safe (owners, threshold, modules, and the recovery module's guardians while it is enabled) on ${chainList}, beside what D1 records: the signers each Safe was created with, the owner set the account should hold, and the passkey's copies. Kept for an hour; a refresh is accepted every ${Math.round((until - load.storedAt) / 60_000)} minutes.${cooling ? ` Next refresh from ${esc(when(new Date(until).toISOString()))}.` : ""}</p>`;
-  const cut = r.truncated ? `<div class="notice bad" role="status"><p>${esc(`Incomplete: only the oldest ${r.truncated.cap.toLocaleString("en-US")} accounts in D1 were read. The count above leaves out every newer one.`)}</p></div>` : "";
+  const cut = r.truncated ? `<div class="notice bad" role="status"><p>${esc(`Incomplete: only the oldest ${r.truncated.cap.toLocaleString("en-US")} accounts in D1 were read. Newer accounts are left out; a user with any newer account counts as unknown.`)}</p></div>` : "";
   const notice = load.refusedUntil ? `<div class="notice" role="status"><p>${esc(`Not refreshed: the last reading is under ${Math.round((until - load.storedAt) / 60_000)} minutes old. Next refresh from ${when(new Date(load.refusedUntil).toISOString())}.`)}</p></div>` : "";
   const lines = sortLines(r.lines, held);
   const table = lines.length
