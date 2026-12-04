@@ -613,6 +613,33 @@ describe("Engine and Money sections (otto/mamoru-astro#35)", () => {
     clearOwnerCache();
   });
 
+  test("signing methods: the balance column reads the cached infra only; no infra scan or refresh starts from this page", async () => {
+    const { clearOwnerCache, OWNER_KV_KEY } = await import("../src/owner-invariant");
+    clearOwnerCache();
+    const { env, store, cookie } = await consoleEnv();
+    store.set(OWNER_KV_KEY, JSON.stringify({ reading: { asOf: new Date().toISOString(), lines: [], chains: [] }, storedAt: Date.now() }));
+    const real = globalThis.fetch;
+    let outside = 0;
+    globalThis.fetch = (async () => {
+      outside += 1;
+      return new Response("no", { status: 500 });
+    }) as unknown as typeof fetch;
+    try {
+      // Infra cache empty (a cold isolate after deploy), then aged: neither may start an RPC read from here.
+      store.delete("ops:infra:v2");
+      const cold = await worker.fetch(get("/ops/accounts/owners", { cookie }), env);
+      expect(cold.status).toBe(200);
+      store.set("ops:infra:v2", JSON.stringify({ snapshot: SNAPSHOT, storedAt: Date.now() - 24 * 60 * 60_000 }));
+      const aged = await worker.fetch(get("/ops/accounts/owners", { cookie }), env);
+      expect(aged.status).toBe(200);
+      expect(outside).toBe(0);
+      expect(store.has("ops:infra:refreshing")).toBe(false);
+    } finally {
+      globalThis.fetch = real;
+      clearOwnerCache();
+    }
+  });
+
   test("the phone tab bar has Pulse, Yield, Accounts, Engine, Money and More", async () => {
     const { env, cookie } = await consoleEnv();
     const html = await (await worker.fetch(get("/ops", { cookie }), env)).text();

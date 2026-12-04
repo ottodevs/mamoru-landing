@@ -78,7 +78,7 @@ import {
 import { infraSection } from "./ops-infra";
 import { withOutside } from "./ops-outside";
 import type { InfraSnapshot } from "./infra-snapshot";
-import { loadInfraReading } from "./infra-cache";
+import { cachedInfraSnapshot, loadInfraReading } from "./infra-cache";
 import { loadRegistry } from "./registry-load";
 import { parseChain, registrySection } from "./ops-registry";
 import { computeOwnerReading, loadOwnerReading } from "./owner-invariant";
@@ -726,11 +726,12 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
     const compute = () => computeOwnerReading({ db: env.MAMORU_DB, rpcUrls: { 8453: env.BASE_RPC_URL, 143: env.MONAD_RPC_URLS, 1: env.ETHEREUM_RPC_URLS } });
     const load = await loadOwnerReading(env.WAITLIST, compute, { refresh });
     if (refresh && !fragment) return new Response(null, { status: 303, headers: { location: "/ops/accounts/owners", "cache-control": "no-store" } });
-    // The balance column is the Accounts figure: every chain, from the cached infra reading (no RPC of its own).
+    // The balance column is the Accounts figure: every chain, from the cached infra reading only. Never a scan or a
+    // background refresh from here: that would be RPC work outside this page's throttle.
     const held = new Map<string, Held>();
     try {
-      const infra = await loadInfraReading(sources, false, undefined, behind);
-      for (const a of (await loadConsole(env.MAMORU_DB, "all", new Date(), infra.snapshot)).accounts) held.set(a.id, { held: a.held, floor: a.floor });
+      const infra = await cachedInfraSnapshot(env.WAITLIST);
+      if (infra) for (const a of (await loadConsole(env.MAMORU_DB, "all", new Date(), infra)).accounts) held.set(a.id, { held: a.held, floor: a.floor });
     } catch {
       // No balances: the column says n/a, the owners stand.
     }

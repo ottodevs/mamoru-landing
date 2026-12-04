@@ -13,14 +13,17 @@
  * per chunk that has addresses without code, so even that bound costs little.
  *
  * Trust: the configured RPCs first; a public RPC's answer counts only when a second public host gave the same one
- * (rpc-pool.ts `readPooled`). A failed read is "not read", never "no owners". No URL is ever logged or rendered.
+ * (rpc-pool.ts `readPooled`), and no RPC is asked before eth_chainId says it serves that chain (`chainGate`): a
+ * configured URL for Base set as Ethereum's would otherwise pass Base's Safe off as Ethereum's at the same address.
+ * A failed read is "not read", never "no owners". No URL is ever logged or rendered. The deadline stops the run: no
+ * further RPC is asked after it and the ones in flight are cancelled.
  */
 
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 import type { D1Db } from "./d1-infra";
 import type { WaitlistKv } from "./list";
 import { rpcCall, type OutsideFetch } from "./outside-base";
-import { hourRotation, ownRpcs, type PoolChain, publicPool, readPooled, RunHealth } from "./rpc-pool";
+import { chainGate, hourRotation, ownRpcs, type PoolChain, publicPool, readPooled, RunHealth } from "./rpc-pool";
 
 export const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11";
 /** SafeWebAuthnSharedSigner (same address on Base and Monad): the passkey owner. One passkey per Safe. */
@@ -157,12 +160,13 @@ function readRecovery(enabled: boolean, g: { success: boolean; returnData: `0x${
 }
 
 /** eth_getCode of each address at latest, one JSON-RPC batch. Throws when the answer is not one string per address. */
-export async function getCodes(url: string, addresses: readonly string[], fetchFn: OutsideFetch): Promise<string[]> {
+export async function getCodes(url: string, addresses: readonly string[], fetchFn: OutsideFetch, signal?: AbortSignal): Promise<string[]> {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const res = await fetchFn(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(addresses.map((a, id) => ({ jsonrpc: "2.0", id, method: "eth_getCode", params: [a, "latest"] }))),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
   });
   if (!res.ok) throw new Error(`batch ${res.status}`);
   const body = (await res.json()) as unknown;
@@ -192,21 +196,25 @@ export async function readSafes(
   const pub = publicPool(chain.pool, opts.rotation ?? hourRotation(), own);
   const chunks: string[][] = [];
   for (let i = 0; i < unique.length; i += CHUNK) chunks.push(unique.slice(i, i + CHUNK));
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  // The deadline aborts the run: readPooled asks nothing after it and every fetch in flight gets the signal.
+  const stop = new AbortController();
   const deadline = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, opts.deadlineMs ?? OWNER_DEADLINE_MS);
+    stop.signal.addEventListener("abort", () => resolve());
   });
+  const timer = setTimeout(() => stop.abort(), opts.deadlineMs ?? OWNER_DEADLINE_MS);
+  const sameChain = chainGate(chain.chainId, fetchFn, stop.signal);
   const read = readPooled(
     chunks,
     { own, public: pub, phaseMs: PHASE_MS, wave: WAVE, publicHosts: PUBLIC_PER_RUN },
     {
-      ask: async (url, which) => {
-        const got = parseOwnerAggregate(which, await rpcCall(url, MULTICALL3, ownerCallData(which), fetchFn));
+      ask: async (url, which, signal) => {
+        await sameChain(url);
+        const got = parseOwnerAggregate(which, await rpcCall(url, MULTICALL3, ownerCallData(which), fetchFn, signal));
         // Empty answers alone do not prove there is no code (a proxy over a missing implementation answers the same):
         // the same RPC confirms with eth_getCode, one batch for all of them; code there, or no answer, is "not read".
         const empty = got.flatMap((r, i) => (r?.kind === "none" ? [i] : []));
         if (empty.length) {
-          const codes = await getCodes(url, empty.map((i) => which[i]), fetchFn).catch(() => null);
+          const codes = await getCodes(url, empty.map((i) => which[i]), fetchFn, signal).catch(() => null);
           empty.forEach((i, k) => {
             if (codes?.[k] !== "0x") got[i] = null;
           });
@@ -217,9 +225,12 @@ export async function readSafes(
     },
     new RunHealth(own),
     out,
+    stop.signal,
   ).catch(() => undefined);
   await Promise.race([deadline, read]);
   clearTimeout(timer);
+  // Done or out of time: whatever is still in flight (a hung host a wave left behind) is cancelled.
+  stop.abort();
   return new Map(out);
 }
 
@@ -243,16 +254,42 @@ export function recoveryWorks(read: Extract<SafeRead, { kind: "safe" }>, self?: 
 }
 
 /**
- * How many methods a Safe has and whether one can be lost. Signing: its owners. Recovery: one method when the module can
- * act with guardians that are not owners (ottodevs/mamoru `guardianMethods` counts it the same way). The invariant holds
- * when one signer can be lost and the Safe can still sign, or recovery can restore it:
+ * Owners that come from the recovery file, so they and its guardian are one method (ottodevs/mamoru `guardianMethods`
+ * `fileOwners`). After a recovery is finalized without the hand-over, the Safe's owner is an address derived from the
+ * file (`deriveRecoveryOwner`) while the file stays its guardian: two addresses, one secret. That address cannot be
+ * derived here (it needs the file's key), so methods are told apart by source: on a Safe whose recovery module is on
+ * with a guardian that is not an owner, an owner that no record explains (the passkey signer, the owners D1 says the
+ * Safe was created with, the account's owner set and its backup) is taken as the file's. Only a recovery puts such an
+ * owner there; were it anything else, the page understates, never overstates, what the account can lose.
+ */
+export function fileOwnersOf(read: Extract<SafeRead, { kind: "safe" }>, recorded: readonly string[], self?: string): string[] {
+  if (!read.recovery.enabled || independentGuardians(read, self).length === 0) return [];
+  const known = new Set([PASSKEY_SHARED_SIGNER, ...recorded.map(lower)]);
+  return read.owners.filter((o) => !known.has(o));
+}
+
+/**
+ * How many methods a Safe has and whether one can be lost, as ottodevs/mamoru `guardianMethods` decides it. Methods:
+ * each owner that is not the file's, and the recovery file (its guardian, while the module can act with guardians that
+ * are not owners, together with every owner in `fileOwners`). The invariant holds when any one method can be lost and
+ * the owners left still reach the threshold, or the recovery left can restore the Safe. Without `fileOwners`:
  * `owners − threshold + (recovery works ? 1 : 0) ≥ 1`.
  */
-export function methodsOf(read: Extract<SafeRead, { kind: "safe" }>, self?: string): { signing: number; recovery: number; total: number; ok: boolean } {
+export function methodsOf(
+  read: Extract<SafeRead, { kind: "safe" }>,
+  self?: string,
+  fileOwners: readonly string[] = [],
+): { signing: number; recovery: number; total: number; fromFile: number; ok: boolean } {
   const works = recoveryWorks(read, self);
-  const rec = works ? 1 : 0;
-  const signing = read.owners.length;
-  return { signing, recovery: rec, total: signing + rec, ok: signing >= read.threshold && signing - read.threshold + (works ? 1 : 0) >= 1 };
+  const file = new Set(fileOwners.map(lower));
+  const ofFile = read.owners.filter((o) => file.has(o)).length;
+  const n = read.owners.length;
+  const others = n - ofFile;
+  const fileMethod = works || ofFile > 0;
+  // Each method lost in turn: an owner that is not the file's (recovery stays), or the file (its owners and guardian).
+  const losses = [...Array.from({ length: others }, () => ({ signers: 1, keepsRecovery: works })), ...(fileMethod ? [{ signers: ofFile, keepsRecovery: false }] : [])];
+  const ok = n >= read.threshold && losses.length > 0 && losses.every((l) => n - l.signers >= read.threshold || l.keepsRecovery);
+  return { signing: n, recovery: works ? 1 : 0, total: others + (fileMethod ? 1 : 0), fromFile: ofFile, ok };
 }
 
 /** What kind of signer an owner address is, as far as an address alone says. */
@@ -359,7 +396,22 @@ export interface OwnerLine {
   passkey: PasskeyFlags;
   /** The owner set D1 says the user's account should hold on every chain; null = none recorded. */
   ownerSet: OwnerSet | null;
+  /**
+   * Every owner a record explains for this user: the owners each of the user's D1 rows was created with, the owner set's
+   * owners and its backup. An owner outside it, beside a guardian, is the recovery file's (`fileOwnersOf`).
+   */
+  recorded?: string[];
 }
+
+/** The owners of a line that come from the recovery file (see `fileOwnersOf`). */
+export function lineFileOwners(line: OwnerLine): string[] {
+  if (line.chain?.kind !== "safe") return [];
+  const recorded = line.recorded ?? [...(line.d1 ?? []), ...(line.ownerSet?.owners ?? []), ...(line.ownerSet ? [line.ownerSet.backup] : [])];
+  return fileOwnersOf(line.chain, recorded, line.address);
+}
+
+/** methodsOf for one line, with the recovery file's owners told apart by source. */
+export const lineMethods = (line: OwnerLine & { chain: Extract<SafeRead, { kind: "safe" }> }) => methodsOf(line.chain, line.address, lineFileOwners(line));
 
 export interface OwnerReading {
   asOf: string;
@@ -367,8 +419,9 @@ export interface OwnerReading {
   /**
    * Per chain: addresses with no D1 row there that the chain did not answer for. Counted here, not listed one line per
    * account: most accounts have nothing on such a chain (Ethereum above all), and a line each would bury the ones below.
+   * `addresses` lets the count per account mark those accounts unknown, never passing.
    */
-  unlisted?: { chainId: number; count: number }[];
+  unlisted?: { chainId: number; count: number; addresses?: string[] }[];
   /** Set when D1 held more accounts than one reading covers: the oldest `cap` were read, the rest were not. */
   truncated?: { cap: number };
   /** Per chain: addresses asked and answered. */
@@ -395,6 +448,14 @@ export function buildLines(
     const s = sets.get(r.account_key);
     if (s && r.user_id) setOfUser.set(r.user_id, s);
   }
+  // What D1 explains per user (or per account key without one): every row's creation owners, plus the owner set.
+  const who = (r: SignerRow) => (r.user_id ? `u:${r.user_id}` : `a:${r.account_key}`);
+  const recordedOf = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const k = who(r);
+    if (!recordedOf.has(k)) recordedOf.set(k, new Set());
+    for (const o of d1Owners(r.owners_json) ?? []) recordedOf.get(k)!.add(o);
+  }
   const common = (r: SignerRow) => ({
     accountKey: r.account_key,
     userId: r.user_id,
@@ -402,7 +463,12 @@ export function buildLines(
     isTest: r.is_test === 1,
     passkey: { be: r.passkey_backup_eligible ?? null, bs: r.passkey_backed_up ?? null },
     ownerSet: (r.user_id ? setOfUser.get(r.user_id) : sets.get(r.account_key)) ?? null,
+    recorded: recordedList(r),
   });
+  const recordedList = (r: SignerRow): string[] => {
+    const set = (r.user_id ? setOfUser.get(r.user_id) : sets.get(r.account_key)) ?? null;
+    return [...new Set([...(recordedOf.get(who(r)) ?? []), ...(set?.owners ?? []), ...(set ? [set.backup] : [])])];
+  };
   for (const r of rows) {
     lines.push({ ...common(r), chainId: r.chain_id, address: lower(r.address), d1: d1Owners(r.owners_json), chain: reads.get(r.chain_id)?.get(lower(r.address)) });
   }
@@ -427,11 +493,14 @@ export function unlistedUnread(
   rows: readonly SignerRow[],
   reads: ReadonlyMap<number, ReadonlyMap<string, SafeRead>>,
   chains: readonly OwnerChain[] = OWNER_CHAINS,
-): { chainId: number; count: number }[] {
+): { chainId: number; count: number; addresses: string[] }[] {
   const onChain = new Set(rows.map((r) => `${r.chain_id}:${lower(r.address)}`));
   const addresses = [...new Set(rows.map((r) => lower(r.address)))];
   return chains
-    .map((c) => ({ chainId: c.chainId, count: addresses.filter((a) => !onChain.has(`${c.chainId}:${a}`) && !reads.get(c.chainId)?.has(a)).length }))
+    .map((c) => {
+      const missed = addresses.filter((a) => !onChain.has(`${c.chainId}:${a}`) && !reads.get(c.chainId)?.has(a));
+      return { chainId: c.chainId, count: missed.length, addresses: missed };
+    })
     .filter((x) => x.count > 0);
 }
 
@@ -463,8 +532,8 @@ export async function computeOwnerReading(src: OwnerSources, now = Date.now(), c
 
 // ---- cache and refresh throttle ----
 
-// v3: an address a chain without its D1 row did not answer is counted in `unlisted`, not listed; v1/v2 are never served.
-export const OWNER_KV_KEY = "ops:owners:v3";
+// v4: `unlisted` names its addresses and each line carries `recorded`; v1–v3 are never served.
+export const OWNER_KV_KEY = "ops:owners:v4";
 const KV_KEY = OWNER_KV_KEY;
 /** A reading this young is served as it is. */
 export const OWNER_FRESH_MS = 60 * 60_000;
@@ -480,15 +549,17 @@ interface Stored {
 /** Per isolate: spares a KV read, and keeps the throttle when KV is missing or not yet consistent. */
 let memo: Stored | null = null;
 /**
- * When this isolate started a computation that has not ended. A request never awaits another request's computation
- * (workerd ties I/O to the request that started it): while one runs, other requests are served the stored reading.
+ * The computation this isolate has under way, if any: one scan per isolate at a time, whatever the cache holds. While
+ * it runs, other requests are served the stored reading; with nothing stored yet they wait for it, never longer than
+ * COMPUTING_STALE_MS (workerd ties I/O to the request that started it, and a cancelled request may never settle it),
+ * and are then told a reading is being taken instead of starting one of their own.
  */
-let computingSince: number | null = null;
+let computing: { since: number; done: Promise<Stored> } | null = null;
 /** A computation older than this is taken as dead (its request was cancelled before it could clear the flag). */
 const COMPUTING_STALE_MS = 3 * OWNER_DEADLINE_MS;
 export const clearOwnerCache = (): void => {
   memo = null;
-  computingSince = null;
+  computing = null;
 };
 
 async function readStored(kv: WaitlistKv | undefined): Promise<Stored | null> {
@@ -511,19 +582,38 @@ export type OwnerLoad = {
   storedAt: number;
   /** Set when a refresh was asked and refused: the earliest time one is accepted. */
   refusedUntil?: number;
+  /** Nothing stored yet and another request's scan did not end in time: `reading` is empty, not "no accounts". */
+  pending?: boolean;
 };
 
 type Compute = () => Promise<OwnerReading>;
 
 async function computeAndStore(kv: WaitlistKv | undefined, compute: Compute, now: number): Promise<Stored> {
-  computingSince = now;
-  try {
+  const done = (async () => {
     const stored: Stored = { reading: await compute(), storedAt: now };
     memo = stored;
     if (kv) await kv.put(KV_KEY, JSON.stringify(stored), { expirationTtl: KV_TTL_SECONDS }).catch(() => undefined);
     return stored;
+  })();
+  const mine = { since: now, done };
+  computing = mine;
+  try {
+    return await done;
   } finally {
-    computingSince = null;
+    if (computing === mine) computing = null;
+  }
+}
+
+/** The other computation's reading, or null when it fails or outlasts `ms`. */
+async function awaitOther(done: Promise<Stored>, ms: number): Promise<Stored | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, ms));
+  });
+  try {
+    return await Promise.race([done.catch(() => null), late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -540,8 +630,14 @@ export async function loadOwnerReading(kv: WaitlistKv | undefined, compute: Comp
   const stored = await readStored(kv);
   if (stored && opts.refresh && now < nextRefreshAt(stored.storedAt)) return { ...stored, refusedUntil: nextRefreshAt(stored.storedAt) };
   if (stored && !opts.refresh && now - stored.storedAt < OWNER_FRESH_MS) return stored;
-  // Another request of this isolate is computing: serve what is stored (a refresh is refused until that one ends).
-  // With nothing stored yet this request computes its own reading.
-  if (stored && computingSince !== null && now - computingSince < COMPUTING_STALE_MS) return opts.refresh ? { ...stored, refusedUntil: Math.max(nextRefreshAt(stored.storedAt), now + 1) } : stored;
+  // Another request of this isolate is computing: never a second scan. Serve what is stored (a refresh is refused until
+  // that one ends); with nothing stored yet, wait for that one's reading, bounded.
+  const busy = computing && now - computing.since < COMPUTING_STALE_MS ? computing : null;
+  if (busy) {
+    if (stored) return opts.refresh ? { ...stored, refusedUntil: Math.max(nextRefreshAt(stored.storedAt), now + 1) } : stored;
+    const got = await awaitOther(busy.done, COMPUTING_STALE_MS - (now - busy.since));
+    if (got) return got;
+    return { reading: { asOf: new Date(now).toISOString(), lines: [], chains: [] }, storedAt: now, pending: true };
+  }
   return computeAndStore(kv, compute, now);
 }

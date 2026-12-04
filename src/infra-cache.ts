@@ -170,6 +170,16 @@ export async function loadInfraReading(
   return computeAndStore(sources, compute, now);
 }
 
+/**
+ * The cached snapshot only: the current reading at any age, else the last complete one, else null. Never computes and
+ * never starts a refresh, so a page that only borrows a figure from it (the signing methods' balance column) adds no
+ * RPC work outside its own throttle.
+ */
+export async function cachedInfraSnapshot(kv: WaitlistKv | undefined): Promise<InfraSnapshot | null> {
+  if (!kv) return null;
+  return (await readJson<StoredReading>(kv, CURRENT_KEY))?.snapshot ?? (await readJson<InfraSnapshot>(kv, GOOD_KEY));
+}
+
 /** The snapshot to show. Callers that need to know about a fallback use loadInfraReading. */
 export async function loadInfraSnapshot(sources: InfraSources, fresh: boolean): Promise<InfraSnapshot> {
   return (await loadInfraReading(sources, fresh)).snapshot;
