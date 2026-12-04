@@ -109,7 +109,7 @@ import { accountsView, costsView, engineView, moreView, viewLinkView, pulseSecti
 import { capNow, loadAccountCap, loadConsole, parseConsoleEnv } from "./console-data";
 import { type CapConfirm } from "./console-views";
 import { DEFAULT_CAP_USDC, parseCapInput, usdc } from "./account-cap-model";
-import { issueView, ViewTableMissing } from "./ops-view";
+import { issueView, ViewEnvUnknown, ViewTableMissing } from "./ops-view";
 import { appendCapOverride, CapConflict, CapOutcomeUnknown, CapTableMissing, newestOverrideOf, resolveAccountKey } from "./account-caps-store";
 import { checkCapConfirmToken, issueCapConfirmToken } from "./account-caps-confirm";
 import { archiveTarget } from "./archive";
@@ -821,6 +821,7 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
       console.log(`ops view issued for ${resolved.accountKey.slice(0, 8)} by ${maskEmail(session.email)}`);
       return page({ url: link }, 200);
     } catch (e) {
+      if (e instanceof ViewEnvUnknown) return page({ url: null, notice: "No view opened: that account has no prod or beta environment." }, 400);
       if (e instanceof ViewTableMissing) return page({ url: null, notice: "No view opened: the views table is not on this database yet." }, 503);
       return page({ url: null, notice: "No view opened: the database refused the write. Try again." }, 503);
     }

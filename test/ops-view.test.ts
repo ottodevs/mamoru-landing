@@ -41,6 +41,19 @@ async function signedIn(db: ReturnType<typeof viewsDb>) {
 }
 
 describe("view as user", () => {
+  test("the hash of a token is the one the app looks up (same vector in ottodevs/mamoru)", async () => {
+    expect(await viewLinkHash("A".repeat(43))).toBe("555a74bf2e366e60c354cd1f364b67db2f3b6f44c7833df6b64cae622d3baa4f");
+  });
+
+  test("an account with no prod or beta environment gets no link", async () => {
+    const db = viewsDb();
+    db.raw.exec("UPDATE accounts SET env = 'dev' WHERE account_key = '" + A + "'");
+    const { env, cookie, csrf } = await signedIn(db);
+    const res = await worker.fetch(post("/ops/accounts/view", new URLSearchParams({ csrf, key: A.slice(0, 8) }), cookie), env);
+    expect(res.status).toBe(400);
+    expect(rows(db)).toHaveLength(0);
+  });
+
   test("the Accounts drawer offers it as a form to a new tab", async () => {
     const { page } = await signedIn(viewsDb());
     expect(page).toContain('action="/ops/accounts/view" target="_blank"');
