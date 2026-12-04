@@ -78,9 +78,11 @@ import {
 import { infraSection } from "./ops-infra";
 import { withOutside } from "./ops-outside";
 import type { InfraSnapshot } from "./infra-snapshot";
-import { loadInfraReading } from "./infra-cache";
+import { cachedInfraSnapshot, loadInfraReading } from "./infra-cache";
 import { loadRegistry } from "./registry-load";
 import { parseChain, registrySection } from "./ops-registry";
+import { computeOwnerReading, loadOwnerReading } from "./owner-invariant";
+import { type Held, ownersSection } from "./ops-owners";
 import { captureDaily } from "./metrics-store";
 import type { D1Db } from "./d1-infra";
 import { homeDocument, isOpen } from "./open-at";
@@ -402,7 +404,7 @@ function withNotice(view: SectionView, text: string, tone: "plain" | "bad" = "pl
 }
 
 /** Sections a stranger is sent to Google from, and returned to after signing in. */
-const SECTION_PATHS = new Set(["/ops", "/ops/yield", "/ops/accounts", "/ops/engine", "/ops/costs", "/ops/more", "/ops/mails", "/ops/infra", "/ops/experiments", "/ops/settings", "/ops/functions", "/ops/archive", "/ops/lab", "/ops/money", "/ops/money/funding", "/ops/money/registry", "/ops/engine/settings", "/ops/engine/functions"]);
+const SECTION_PATHS = new Set(["/ops", "/ops/yield", "/ops/accounts", "/ops/accounts/owners", "/ops/engine", "/ops/costs", "/ops/more", "/ops/mails", "/ops/infra", "/ops/experiments", "/ops/settings", "/ops/functions", "/ops/archive", "/ops/lab", "/ops/money", "/ops/money/funding", "/ops/money/registry", "/ops/engine/settings", "/ops/engine/functions"]);
 
 /**
  * otto/mamoru-astro#35: Engine (Status, Settings, Functions) and Money (Costs, Funding) replaced five sections.
@@ -712,6 +714,29 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
 
   if (sectionPath === "/ops/money/registry" && request.method === "GET") {
     return flashed(registrySection(await loadRegistry(env), Math.floor(Date.now() / 1000), parseChain(url.searchParams.get("chain"))));
+  }
+
+  // ---- signing methods per account and chain (otto/mamoru#487): read only, cached an hour, refresh throttled ----
+  if ((sectionPath === "/ops/accounts/owners" && request.method === "GET") || (url.pathname === "/ops/accounts/owners/refresh" && request.method === "POST")) {
+    const refresh = request.method === "POST";
+    if (refresh && !csrfOk) {
+      if (!fragment) return redirectOps(request, "bad", [], "/ops");
+      return respond({ section: "owners", title: "Signing methods", html: noticeHtml(FLASH_COPY.bad, { tone: "bad" }), status: 403 });
+    }
+    const compute = () => computeOwnerReading({ db: env.MAMORU_DB, rpcUrls: { 8453: env.BASE_RPC_URL, 143: env.MONAD_RPC_URLS, 1: env.ETHEREUM_RPC_URLS } });
+    const load = await loadOwnerReading(env.WAITLIST, compute, { refresh });
+    if (refresh && !fragment) return new Response(null, { status: 303, headers: { location: "/ops/accounts/owners", "cache-control": "no-store" } });
+    // The balance column is the Accounts figure: every chain, from the cached infra reading only. Never a scan or a
+    // background refresh from here: that would be RPC work outside this page's throttle.
+    const held = new Map<string, Held>();
+    try {
+      const infra = await cachedInfraSnapshot(env.WAITLIST);
+      if (infra) for (const a of (await loadConsole(env.MAMORU_DB, "all", new Date(), infra)).accounts) held.set(a.id, { held: a.held, floor: a.floor });
+    } catch {
+      // No balances: the column says n/a, the owners stand.
+    }
+    const view = ownersSection(load, held, { csrf: session.csrf, now: Date.now() });
+    return respond(load.refusedUntil ? { ...view, status: 429 } : view);
   }
 
   if (sectionPath === "/ops/experiments" && request.method === "GET") {
