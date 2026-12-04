@@ -20,7 +20,7 @@
  */
 
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
-import type { D1Db } from "./d1-infra";
+import type { D1Db, D1PreparedStatement, D1Result } from "./d1-infra";
 import type { WaitlistKv } from "./list";
 import { rpcCall, type OutsideFetch } from "./outside-base";
 import { chainGate, hourRotation, ownRpcs, type PoolChain, publicPool, readPooled, RunHealth } from "./rpc-pool";
@@ -332,7 +332,9 @@ const ORDER = "ORDER BY created_at ASC, account_key ASC";
  * same every time), and, in the same `db.batch` (one snapshot), only the ids of users with a row past the cap, at most
  * `idCap` + 1 of them. Never the whole table.
  */
-export async function fetchSignerRows(db: D1Db, cap = ROW_CAP, idCap = PAST_CAP_ID_CAP): Promise<SignerSnapshot> {
+export async function fetchSignerRows(d1: D1Db, cap = ROW_CAP, idCap = PAST_CAP_ID_CAP): Promise<SignerSnapshot> {
+  // D1's batch: several statements in one implicit transaction, one snapshot. Absent on some test doubles.
+  const db = d1 as D1Db & { batch?: (statements: D1PreparedStatement[]) => Promise<D1Result<unknown>[]> };
   const uid = `CASE WHEN user_id IS NOT NULL AND user_id != '' THEN 'u:' || user_id ELSE 'a:' || account_key END`;
   const read = async (cols: string, testCol: boolean): Promise<{ rows: SignerRow[]; pastCap: string[] | null }> => {
     const rowsQ = db.prepare(`SELECT ${cols} FROM accounts ${ORDER} LIMIT ?`).bind(cap + 1);
@@ -340,7 +342,7 @@ export async function fetchSignerRows(db: D1Db, cap = ROW_CAP, idCap = PAST_CAP_
       .prepare(`SELECT DISTINCT uid FROM (SELECT ${uid} AS uid${testCol ? ", is_test" : ""} FROM accounts ${ORDER} LIMIT -1 OFFSET ?)${testCol ? " WHERE is_test IS NOT 1" : ""} LIMIT ?`)
       .bind(cap, idCap + 1);
     if (!db.batch) return { rows: (await rowsQ.all<SignerRow>()).results, pastCap: null };
-    const [r, ids] = await db.batch<unknown>([rowsQ, idsQ]);
+    const [r, ids] = await db.batch([rowsQ, idsQ]);
     const list = (ids.results as { uid: string }[]).map((x) => x.uid);
     return { rows: r.results as SignerRow[], pastCap: list.length > idCap ? null : list };
   };
