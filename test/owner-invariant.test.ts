@@ -145,6 +145,12 @@ describe("methodsOf: two methods, or one signer and one recovery", () => {
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER, OTHER], 2, [RECOVERY_MODULE], { enabled: true, guardians: [OTHER, GUARDIAN], threshold: 2 })).ok).toBe(false);
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER, OTHER], 2, [RECOVERY_MODULE], { enabled: true, guardians: [OTHER, GUARDIAN], threshold: 1 })).ok).toBe(true);
   });
+  test("the Safe as its own guardian never counts: it approves only with the owners it would replace", () => {
+    const own = safe([PASSKEY_SHARED_SIGNER], 1, [RECOVERY_MODULE], { enabled: true, guardians: [A], threshold: 1 });
+    expect(methodsOf(own, A).ok).toBe(false);
+    expect(methodsOf(own, A.toUpperCase().replace("0X", "0x")).ok).toBe(false);
+    expect(methodsOf(own, B).ok).toBe(true);
+  });
   test("two owners at threshold 2 plus a working guardian meet it: recovery restores a lost signer", () => {
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER, OTHER], 2, [RECOVERY_MODULE], { enabled: true, guardians: [GUARDIAN], threshold: 1 })).ok).toBe(true);
   });
@@ -176,6 +182,12 @@ describe("buildLines", () => {
     expect(lines.every((l) => l.ownerSet === set)).toBe(true);
     expect(lines[0].passkey).toEqual({ be: 1, bs: 0 });
     expect(lines[1].passkey).toEqual({ be: null, bs: null });
+  });
+
+  test("a row without a user id takes only its own account's owner set, never another's", () => {
+    const set: OwnerSet = { backup: GUARDIAN, kind: "wallet", verifiedAt: "t", owners: null };
+    const lines = buildLines([row({ user_id: "" }), row({ account_key: "bbbbbbbb-0000", user_id: "", address: B })], new Map(), undefined, new Map([["aaaaaaaa-0000", set]]));
+    expect(lines.map((l) => [l.accountKey, l.ownerSet])).toEqual([["aaaaaaaa-0000", set], ["bbbbbbbb-0000", null]]);
   });
 
   test("an address a chain did not answer is 'not read' on its own chain; on a chain without its row it is counted, not listed", () => {
@@ -298,15 +310,22 @@ describe("loadOwnerReading: cache an hour, refresh throttled on the Worker", () 
     expect(computed).toBe(2);
   });
 
-  test("parallel loads share one computation", async () => {
+  test("while one request computes, another is served the stored reading and never awaits the other's computation", async () => {
+    const { kv } = memoryKv();
+    const t0 = 1_800_000_000_000;
+    await loadOwnerReading(kv, async () => reading("r1"), { now: t0 });
+    let release: () => void = () => undefined;
+    const slow = loadOwnerReading(kv, () => new Promise<OwnerReading>((r) => (release = () => r(reading("r2")))), { now: t0 + OWNER_FRESH_MS, refresh: true });
     let computed = 0;
-    const compute = async () => {
-      computed += 1;
-      await new Promise((r) => setTimeout(r, 10));
-      return reading("r");
-    };
-    await Promise.all([loadOwnerReading(undefined, compute, { now: 1 }), loadOwnerReading(undefined, compute, { now: 1 })]);
-    expect(computed).toBe(1);
+    const other = async () => ((computed += 1), reading("r3"));
+    const plain = await loadOwnerReading(kv, other, { now: t0 + OWNER_FRESH_MS + 1 });
+    expect(plain.reading.asOf).toBe("r1");
+    const click = await loadOwnerReading(kv, other, { now: t0 + OWNER_FRESH_MS + 2, refresh: true });
+    expect(click.reading.asOf).toBe("r1");
+    expect(click.refusedUntil).toBeGreaterThan(t0 + OWNER_FRESH_MS + 2);
+    expect(computed).toBe(0);
+    release();
+    expect((await slow).reading.asOf).toBe("r2");
   });
 });
 

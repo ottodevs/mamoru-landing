@@ -593,10 +593,10 @@ describe("Engine and Money sections (otto/mamoru-astro#35)", () => {
   });
 
   test("signing methods: a refresh needs the CSRF token and is refused on the Worker within the minimum interval", async () => {
-    const { clearOwnerCache } = await import("../src/owner-invariant");
+    const { clearOwnerCache, OWNER_KV_KEY } = await import("../src/owner-invariant");
     clearOwnerCache();
     const { env, store, cookie } = await consoleEnv();
-    store.set("ops:owners:v1", JSON.stringify({ reading: { asOf: new Date().toISOString(), lines: [], chains: [] }, storedAt: Date.now() }));
+    store.set(OWNER_KV_KEY, JSON.stringify({ reading: { asOf: new Date().toISOString(), lines: [], chains: [] }, storedAt: Date.now() }));
     const page = await worker.fetch(get("/ops/accounts/owners", { cookie }), env);
     expect(page.status).toBe(200);
     const html = await page.text();
