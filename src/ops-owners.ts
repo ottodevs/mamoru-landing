@@ -18,7 +18,7 @@ export type LineState = "below" | "ok" | "undeployed" | "unread";
 export function lineState(line: OwnerLine): LineState {
   if (!line.chain) return "unread";
   if (line.chain.kind === "none") return "undeployed";
-  return methodsOf(line.chain).ok ? "ok" : "below";
+  return methodsOf(line.chain, line.address).ok ? "ok" : "below";
 }
 
 export interface OwnerSummary {
@@ -85,13 +85,13 @@ export function passkeyCopies(f: PasskeyFlags): string {
   return f.bs === 1 ? "passkey synced" : "passkey not backed up yet";
 }
 
-function recoveryCell(safe: Extract<SafeRead, { kind: "safe" }> | null, s: LineState): string {
+function recoveryCell(safe: Extract<SafeRead, { kind: "safe" }> | null, s: LineState, self: string): string {
   if (!safe) return `<span class="dim">${s === "undeployed" ? "—" : "not read"}</span>`;
   const r = safe.recovery;
   const who = r.guardians.length ? `${r.threshold} of ${r.guardians.length} guardian${r.guardians.length === 1 ? "" : "s"}: ${r.guardians.map(addr).join(", ")}` : "no guardian";
   if (!r.enabled) return r.guardians.length ? `<span class="dim">module off · ${who}</span>` : `<span class="dim">none</span>`;
   const overlap = r.guardians.some((g) => safe.owners.includes(g)) ? ` ${chip("guardian is an owner", "warn")}` : "";
-  return recoveryWorks(safe) ? `${who}${overlap}` : `${who}${overlap} ${chip("cannot act", "warn")}`;
+  return recoveryWorks(safe, self) ? `${who}${overlap}` : `${who}${overlap} ${chip("cannot act", "warn")}`;
 }
 
 function d1Cell(l: OwnerLine, safe: Extract<SafeRead, { kind: "safe" }> | null): string {
@@ -109,7 +109,7 @@ const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.l
 function row(l: OwnerLine, held: ReadonlyMap<string, Held>): string {
   const s = lineState(l);
   const safe = l.chain?.kind === "safe" ? l.chain : null;
-  const m = safe ? methodsOf(safe) : null;
+  const m = safe ? methodsOf(safe, l.address) : null;
   const tags = [l.isTest ? chip("test") : l.env === "beta" ? chip("beta") : ""].join("");
   const extra = safe ? safe.modules.filter((x) => x !== SAFE7579_ADAPTER && x !== RECOVERY_MODULE).length + (safe.moreModules ? 1 : 0) : 0;
   const owners = safe ? `${signers(safe.owners, l.ownerSet)}${extra ? ` <span class="dim">· ${extra}${safe.moreModules ? "+" : ""} other module${extra === 1 ? "" : "s"}</span>` : ""}` : `<span class="dim">${s === "undeployed" ? "not deployed" : "not read"}</span>`;
@@ -119,7 +119,7 @@ function row(l: OwnerLine, held: ReadonlyMap<string, Held>): string {
   const h = held.get(l.accountKey);
   const balance = h ? esc(`${h.floor ? "≥ " : ""}${money(h.held)}`) : '<span class="dim">n/a</span>';
   // State, methods, recovery and balance come first: on a phone they are what shows before the table scrolls sideways.
-  return `<tr><td><span class="c-mono" style="white-space:nowrap" title="${esc(l.address)}">${esc(l.accountKey.slice(0, 8))}</span> ${tags}</td><td>${esc(chainName(l.chainId))}</td><td>${state}</td><td>${methods}</td><td>${recoveryCell(safe, s)}</td><td>${balance}</td><td>${owners}</td><td>${safe ? safe.threshold : "—"}</td><td>${d1Cell(l, safe)}</td></tr>`;
+  return `<tr><td><span class="c-mono" style="white-space:nowrap" title="${esc(l.address)}">${esc(l.accountKey.slice(0, 8))}</span> ${tags}</td><td>${esc(chainName(l.chainId))}</td><td>${state}</td><td>${methods}</td><td>${recoveryCell(safe, s, l.address)}</td><td>${balance}</td><td>${owners}</td><td>${safe ? safe.threshold : "—"}</td><td>${d1Cell(l, safe)}</td></tr>`;
 }
 
 /** One sentence per chain for the addresses without a D1 row there that it did not answer for; "" when none. */

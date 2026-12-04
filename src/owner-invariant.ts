@@ -227,17 +227,19 @@ export async function readSafes(
  * Guardians that are not also owners. The module refuses an owner as a guardian when it is added, but a later owner swap
  * can make one an owner; that key lost, both signing and recovery go with it, so it never counts as recovery.
  */
-export function independentGuardians(read: Extract<SafeRead, { kind: "safe" }>): string[] {
-  return read.recovery.guardians.filter((g) => !read.owners.includes(g));
+export function independentGuardians(read: Extract<SafeRead, { kind: "safe" }>, self?: string): string[] {
+  // The Safe as its own guardian approves only with its owners' signatures: no help once an owner is lost.
+  const own = self ? lower(self) : null;
+  return read.recovery.guardians.filter((g) => !read.owners.includes(g) && g !== own);
 }
 
 /**
  * Whether the recovery module can restore this Safe after an owner is lost: enabled, with at least as many guardians
  * that are not owners as its threshold (≥ 1).
  */
-export function recoveryWorks(read: Extract<SafeRead, { kind: "safe" }>): boolean {
+export function recoveryWorks(read: Extract<SafeRead, { kind: "safe" }>, self?: string): boolean {
   const r = read.recovery;
-  return r.enabled && r.threshold >= 1 && independentGuardians(read).length >= r.threshold;
+  return r.enabled && r.threshold >= 1 && independentGuardians(read, self).length >= r.threshold;
 }
 
 /**
@@ -246,8 +248,8 @@ export function recoveryWorks(read: Extract<SafeRead, { kind: "safe" }>): boolea
  * when one signer can be lost and the Safe can still sign, or recovery can restore it:
  * `owners − threshold + (recovery works ? 1 : 0) ≥ 1`.
  */
-export function methodsOf(read: Extract<SafeRead, { kind: "safe" }>): { signing: number; recovery: number; total: number; ok: boolean } {
-  const works = recoveryWorks(read);
+export function methodsOf(read: Extract<SafeRead, { kind: "safe" }>, self?: string): { signing: number; recovery: number; total: number; ok: boolean } {
+  const works = recoveryWorks(read, self);
   const rec = works ? 1 : 0;
   const signing = read.owners.length;
   return { signing, recovery: rec, total: signing + rec, ok: signing >= read.threshold && signing - read.threshold + (works ? 1 : 0) >= 1 };
@@ -387,10 +389,11 @@ export function buildLines(
   const lines: OwnerLine[] = [];
   const onChain = new Set(rows.map((r) => `${r.chain_id}:${lower(r.address)}`));
   // The owner set is keyed by the Base account; every account row of the same user shares it (one set for every chain).
+  // A row without a user id shares with nobody: only its own account key's set.
   const setOfUser = new Map<string, OwnerSet>();
   for (const r of rows) {
     const s = sets.get(r.account_key);
-    if (s) setOfUser.set(r.user_id, s);
+    if (s && r.user_id) setOfUser.set(r.user_id, s);
   }
   const common = (r: SignerRow) => ({
     accountKey: r.account_key,
@@ -398,7 +401,7 @@ export function buildLines(
     env: r.env,
     isTest: r.is_test === 1,
     passkey: { be: r.passkey_backup_eligible ?? null, bs: r.passkey_backed_up ?? null },
-    ownerSet: setOfUser.get(r.user_id) ?? null,
+    ownerSet: (r.user_id ? setOfUser.get(r.user_id) : sets.get(r.account_key)) ?? null,
   });
   for (const r of rows) {
     lines.push({ ...common(r), chainId: r.chain_id, address: lower(r.address), d1: d1Owners(r.owners_json), chain: reads.get(r.chain_id)?.get(lower(r.address)) });
@@ -461,7 +464,8 @@ export async function computeOwnerReading(src: OwnerSources, now = Date.now(), c
 // ---- cache and refresh throttle ----
 
 // v3: an address a chain without its D1 row did not answer is counted in `unlisted`, not listed; v1/v2 are never served.
-const KV_KEY = "ops:owners:v3";
+export const OWNER_KV_KEY = "ops:owners:v3";
+const KV_KEY = OWNER_KV_KEY;
 /** A reading this young is served as it is. */
 export const OWNER_FRESH_MS = 60 * 60_000;
 /** A manual refresh is refused this soon after the last reading, on the Worker. */
@@ -475,10 +479,16 @@ interface Stored {
 
 /** Per isolate: spares a KV read, and keeps the throttle when KV is missing or not yet consistent. */
 let memo: Stored | null = null;
-let inflight: Promise<Stored> | null = null;
+/**
+ * When this isolate started a computation that has not ended. A request never awaits another request's computation
+ * (workerd ties I/O to the request that started it): while one runs, other requests are served the stored reading.
+ */
+let computingSince: number | null = null;
+/** A computation older than this is taken as dead (its request was cancelled before it could clear the flag). */
+const COMPUTING_STALE_MS = 3 * OWNER_DEADLINE_MS;
 export const clearOwnerCache = (): void => {
   memo = null;
-  inflight = null;
+  computingSince = null;
 };
 
 async function readStored(kv: WaitlistKv | undefined): Promise<Stored | null> {
@@ -506,18 +516,14 @@ export type OwnerLoad = {
 type Compute = () => Promise<OwnerReading>;
 
 async function computeAndStore(kv: WaitlistKv | undefined, compute: Compute, now: number): Promise<Stored> {
-  // One computation per isolate at a time: a second click or a parallel page load waits for the same one.
-  if (inflight) return inflight;
-  inflight = (async () => {
+  computingSince = now;
+  try {
     const stored: Stored = { reading: await compute(), storedAt: now };
     memo = stored;
     if (kv) await kv.put(KV_KEY, JSON.stringify(stored), { expirationTtl: KV_TTL_SECONDS }).catch(() => undefined);
     return stored;
-  })();
-  try {
-    return await inflight;
   } finally {
-    inflight = null;
+    computingSince = null;
   }
 }
 
@@ -534,5 +540,8 @@ export async function loadOwnerReading(kv: WaitlistKv | undefined, compute: Comp
   const stored = await readStored(kv);
   if (stored && opts.refresh && now < nextRefreshAt(stored.storedAt)) return { ...stored, refusedUntil: nextRefreshAt(stored.storedAt) };
   if (stored && !opts.refresh && now - stored.storedAt < OWNER_FRESH_MS) return stored;
+  // Another request of this isolate is computing: serve what is stored (a refresh is refused until that one ends).
+  // With nothing stored yet this request computes its own reading.
+  if (stored && computingSince !== null && now - computingSince < COMPUTING_STALE_MS) return opts.refresh ? { ...stored, refusedUntil: Math.max(nextRefreshAt(stored.storedAt), now + 1) } : stored;
   return computeAndStore(kv, compute, now);
 }
