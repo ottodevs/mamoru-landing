@@ -28,11 +28,17 @@ export const PASSKEY_SHARED_SIGNER = "0x94a4f6affbd8975951142c3999aeab7ecee555c2
 /** Safe7579 adapter: enabled as a Safe module on every account, it is how the session key acts. Never a recovery method. */
 export const SAFE7579_ADAPTER = "0x7579ee8307284f293b1927136486880611f20002";
 /**
- * Candide SocialRecoveryModule 0.0.1, same address and runtime code on Base, Monad and Ethereum (ottodevs/mamoru
- * `packages/account/guardian`). Its guardians count as a recovery method only while the Safe has it enabled and the
- * guardians reach the module's threshold for that Safe: a disabled module cannot change the owners.
+ * Candide SocialRecoveryModule 0.0.1, same address and runtime code on Base, Monad and Ethereum. Mirrors ottodevs/mamoru
+ * `packages/account/guardian/module.ts` (`RECOVERY_MODULE`, `RECOVERY_MODULE_CODEHASH`); the ABI lines below are that
+ * package's `socialRecoveryModuleAbi` entries, word for word. This repo does not depend on that package, so a test checks
+ * the copy. Its guardians count as a recovery method only while the Safe has it enabled and the guardians reach the
+ * module's threshold for that Safe: a disabled module cannot change the owners.
  */
 export const RECOVERY_MODULE = "0x088f6cfd8bb1ddb1bb069ccb3fc1a98927d233f2";
+/** keccak256 of the module's runtime code as ottodevs/mamoru records it (read on Base, Monad and Ethereum). */
+export const RECOVERY_MODULE_CODEHASH = "0xd1d497d06956a300c318dd3df28e7cbaf64dc509bf9e8674753c4f69fd50746a";
+/** The module's read functions, as in ottodevs/mamoru `socialRecoveryModuleAbi`. */
+export const RECOVERY_MODULE_READS = ["function getGuardians(address _wallet) view returns (address[])", "function threshold(address _wallet) view returns (uint256)"] as const;
 
 export interface OwnerChain {
   chainId: number;
@@ -72,8 +78,7 @@ const abi = parseAbi([
   "function getThreshold() view returns (uint256)",
   "function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)",
   "function isModuleEnabled(address module) view returns (bool)",
-  "function getGuardians(address wallet) view returns (address[])",
-  "function threshold(address wallet) view returns (uint256)",
+  ...RECOVERY_MODULE_READS,
 ]);
 
 /** The recovery module as one Safe has it: enabled or not, its guardians for that Safe and their threshold (0 = none set). */
@@ -236,13 +241,14 @@ export function recoveryWorks(read: Extract<SafeRead, { kind: "safe" }>): boolea
 }
 
 /**
- * How many methods a Safe has and whether one can be lost. Signing: its owners. Recovery: its guardians that are not
- * owners, when the module can act with them alone. The invariant holds when one signer can be lost and the Safe can still sign, or recovery can restore it:
+ * How many methods a Safe has and whether one can be lost. Signing: its owners. Recovery: one method when the module can
+ * act with guardians that are not owners (ottodevs/mamoru `guardianMethods` counts it the same way). The invariant holds
+ * when one signer can be lost and the Safe can still sign, or recovery can restore it:
  * `owners − threshold + (recovery works ? 1 : 0) ≥ 1`.
  */
 export function methodsOf(read: Extract<SafeRead, { kind: "safe" }>): { signing: number; recovery: number; total: number; ok: boolean } {
   const works = recoveryWorks(read);
-  const rec = works ? independentGuardians(read).length : 0;
+  const rec = works ? 1 : 0;
   const signing = read.owners.length;
   return { signing, recovery: rec, total: signing + rec, ok: signing >= read.threshold && signing - read.threshold + (works ? 1 : 0) >= 1 };
 }
@@ -356,6 +362,11 @@ export interface OwnerLine {
 export interface OwnerReading {
   asOf: string;
   lines: OwnerLine[];
+  /**
+   * Per chain: addresses with no D1 row there that the chain did not answer for. Counted here, not listed one line per
+   * account: most accounts have nothing on such a chain (Ethereum above all), and a line each would bury the ones below.
+   */
+  unlisted?: { chainId: number; count: number }[];
   /** Set when D1 held more accounts than one reading covers: the oldest `cap` were read, the rest were not. */
   truncated?: { cap: number };
   /** Per chain: addresses asked and answered. */
@@ -364,8 +375,8 @@ export interface OwnerReading {
 
 /**
  * Every D1 row on its own chain, plus each account's address on the other chains where a Safe is found there without a
- * D1 row (deployed, so the invariant applies) or that chain did not answer for it. An address with no code and no D1
- * row on a chain is not listed.
+ * D1 row (deployed, so the invariant applies). An address with no D1 row on a chain is not listed when that chain shows
+ * no code there, nor when it did not answer: those are counted per chain by `unlistedUnread`.
  */
 export function buildLines(
   rows: readonly SignerRow[],
@@ -399,13 +410,26 @@ export function buildLines(
       const at = `${c.chainId}:${a}`;
       if (onChain.has(at) || seen.has(at)) continue;
       const read = reads.get(c.chainId)?.get(a);
-      // Confirmed no code: not listed. Not read: listed as such, since a deployed Safe there could be below the minimum.
-      if (read?.kind === "none") continue;
+      // Only a Safe found there is listed. No code: nothing to check. Not read: counted per chain (`unlistedUnread`).
+      if (read?.kind !== "safe") continue;
       seen.add(at);
-      lines.push({ ...common(r), chainId: c.chainId, address: a, d1: null, ...(read ? { chain: read } : {}) });
+      lines.push({ ...common(r), chainId: c.chainId, address: a, d1: null, chain: read });
     }
   }
   return lines;
+}
+
+/** Per chain, the addresses without a D1 row there that the chain did not answer for. Chains with none are left out. */
+export function unlistedUnread(
+  rows: readonly SignerRow[],
+  reads: ReadonlyMap<number, ReadonlyMap<string, SafeRead>>,
+  chains: readonly OwnerChain[] = OWNER_CHAINS,
+): { chainId: number; count: number }[] {
+  const onChain = new Set(rows.map((r) => `${r.chain_id}:${lower(r.address)}`));
+  const addresses = [...new Set(rows.map((r) => lower(r.address)))];
+  return chains
+    .map((c) => ({ chainId: c.chainId, count: addresses.filter((a) => !onChain.has(`${c.chainId}:${a}`) && !reads.get(c.chainId)?.has(a)).length }))
+    .filter((x) => x.count > 0);
 }
 
 export interface OwnerSources {
@@ -428,6 +452,7 @@ export async function computeOwnerReading(src: OwnerSources, now = Date.now(), c
   return {
     asOf: new Date(now).toISOString(),
     lines: buildLines(rows, reads, OWNER_CHAINS, sets),
+    unlisted: unlistedUnread(rows, reads, OWNER_CHAINS),
     ...(all.length > cap ? { truncated: { cap } } : {}),
     chains: OWNER_CHAINS.map((c) => ({ chainId: c.chainId, asked: addresses.length, answered: reads.get(c.chainId)?.size ?? 0 })),
   };
@@ -435,8 +460,8 @@ export async function computeOwnerReading(src: OwnerSources, now = Date.now(), c
 
 // ---- cache and refresh throttle ----
 
-// v2: lines carry the recovery module, the owner set and the passkey flags; a v1 reading is never served.
-const KV_KEY = "ops:owners:v2";
+// v3: an address a chain without its D1 row did not answer is counted in `unlisted`, not listed; v1/v2 are never served.
+const KV_KEY = "ops:owners:v3";
 /** A reading this young is served as it is. */
 export const OWNER_FRESH_MS = 60 * 60_000;
 /** A manual refresh is refused this soon after the last reading, on the Worker. */
