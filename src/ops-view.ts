@@ -18,6 +18,9 @@ export async function viewLinkHash(token: string): Promise<string> {
   return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${LINK_LABEL}\n${token}`))));
 }
 
+/** The account has no prod or beta host to open on: nothing was written. */
+export class ViewEnvUnknown extends Error {}
+
 /** The table is not on this database yet: nothing was written. */
 export class ViewTableMissing extends Error {}
 
@@ -26,6 +29,7 @@ export class ViewTableMissing extends Error {}
  * the returned string. The view opens on the host the account was created on.
  */
 export async function issueView(db: D1Db, o: { accountKey: string; env: string; viewer: string }, now: Date): Promise<string> {
+  if (o.env !== "prod" && o.env !== "beta") throw new ViewEnvUnknown();
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const created = Math.floor(now.getTime() / 1000);
   let row: { token_hash: string } | null;
@@ -39,5 +43,5 @@ export async function issueView(db: D1Db, o: { accountKey: string; env: string; 
     throw e;
   }
   if (!row) throw new Error("view not written");
-  return `https://${o.env === "beta" ? HOSTS.beta : HOSTS.prod}/ops-view#${token}`;
+  return `https://${HOSTS[o.env]}/ops-view#${token}`;
 }
