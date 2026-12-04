@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, parseAbi, toFunctionSelector } from "viem";
 import { lineState, ownersSection, passkeyCopies, sortLines, summarize, unlistedNote } from "../src/ops-owners";
+import { clearChainIds, readPooled, RunHealth } from "../src/rpc-pool";
 import {
   buildLines,
   clearOwnerCache,
@@ -11,6 +12,7 @@ import {
   type OwnerReading,
   ownerCallData,
   fetchOwnerSets,
+  fileOwnersOf,
   type OwnerSet,
   PASSKEY_SHARED_SIGNER,
   parseOwnerAggregate,
@@ -70,6 +72,9 @@ function answer(per: (Safe | "none" | "revert")[]): `0x${string}` {
   return encodeFunctionResult({ abi, functionName: "aggregate3", result: res });
 }
 
+const isChainId = (body: unknown): boolean => !Array.isArray(body) && (body as { method?: string })?.method === "eth_chainId";
+const chainIdAnswer = (id: number) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: `0x${id.toString(16)}` }));
+
 const NO_RECOVERY = { enabled: false, guardians: [], threshold: 0 };
 const safe = (owners: string[], threshold = 1, modules: string[] = [SAFE7579_ADAPTER], recovery: { enabled: boolean; guardians: string[]; threshold: number } = NO_RECOVERY): Extract<SafeRead, { kind: "safe" }> => ({
   kind: "safe",
@@ -124,7 +129,7 @@ describe("parseOwnerAggregate", () => {
 
 describe("methodsOf: two methods, or one signer and one recovery", () => {
   test("one passkey owner is below the minimum (every account today)", () => {
-    expect(methodsOf(safe([PASSKEY_SHARED_SIGNER]))).toEqual({ signing: 1, recovery: 0, total: 1, ok: false });
+    expect(methodsOf(safe([PASSKEY_SHARED_SIGNER]))).toEqual({ signing: 1, recovery: 0, total: 1, fromFile: 0, ok: false });
   });
   test("two owners at threshold 1 meet it", () => {
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER, OTHER])).ok).toBe(true);
@@ -133,7 +138,7 @@ describe("methodsOf: two methods, or one signer and one recovery", () => {
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER, OTHER], 2)).ok).toBe(false);
   });
   test("one owner plus a guardian of the enabled recovery module meets it", () => {
-    expect(methodsOf(withGuardian())).toEqual({ signing: 1, recovery: 1, total: 2, ok: true });
+    expect(methodsOf(withGuardian())).toEqual({ signing: 1, recovery: 1, total: 2, fromFile: 0, ok: true });
   });
   test("a guardian does not count while the module is off, below its threshold, or with none set", () => {
     expect(methodsOf(withGuardian(false)).ok).toBe(false);
@@ -141,7 +146,7 @@ describe("methodsOf: two methods, or one signer and one recovery", () => {
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER], 1, [RECOVERY_MODULE], { enabled: true, guardians: [], threshold: 0 })).ok).toBe(false);
   });
   test("a guardian that is also the owner never counts: losing that key loses signing and recovery", () => {
-    expect(methodsOf(safe([GUARDIAN], 1, [RECOVERY_MODULE], { enabled: true, guardians: [GUARDIAN], threshold: 1 }))).toEqual({ signing: 1, recovery: 0, total: 1, ok: false });
+    expect(methodsOf(safe([GUARDIAN], 1, [RECOVERY_MODULE], { enabled: true, guardians: [GUARDIAN], threshold: 1 }))).toEqual({ signing: 1, recovery: 0, total: 1, fromFile: 0, ok: false });
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER, OTHER], 2, [RECOVERY_MODULE], { enabled: true, guardians: [OTHER, GUARDIAN], threshold: 2 })).ok).toBe(false);
     expect(methodsOf(safe([PASSKEY_SHARED_SIGNER, OTHER], 2, [RECOVERY_MODULE], { enabled: true, guardians: [OTHER, GUARDIAN], threshold: 1 })).ok).toBe(true);
   });
@@ -195,7 +200,7 @@ describe("buildLines", () => {
     expect(lines.map((l) => [l.chainId, lineState(l)])).toEqual([[8453, "below"]]);
     const none = buildLines([row({})], new Map());
     expect(none.map((l) => [l.chainId, l.d1 === null, lineState(l)])).toEqual([[8453, false, "unread"]]);
-    expect(unlistedUnread([row({})], new Map())).toEqual([{ chainId: 143, count: 1 }, { chainId: 1, count: 1 }]);
+    expect(unlistedUnread([row({})], new Map())).toEqual([{ chainId: 143, count: 1, addresses: [A] }, { chainId: 1, count: 1, addresses: [A] }]);
   });
 
   test("no Ethereum RPC answering, or nothing on Ethereum: no Ethereum line per account, one count at most", () => {
@@ -205,7 +210,7 @@ describe("buildLines", () => {
     // Ethereum did not answer at all (no RPC configured, public hosts disagreeing).
     const unread = new Map([[8453, base], [143, monad]]);
     expect(buildLines(rows, unread).some((l) => l.chainId === 1)).toBe(false);
-    expect(unlistedUnread(rows, unread)).toEqual([{ chainId: 1, count: 2 }]);
+    expect(unlistedUnread(rows, unread)).toEqual([{ chainId: 1, count: 2, addresses: [A, B] }]);
     expect(unlistedNote(unlistedUnread(rows, unread))).toBe(" Ethereum did not answer for 2 addresses without an account row there; a Safe there would not be counted.");
     // Ethereum answered: no code at either address. No line and no count.
     const read = new Map([[8453, base], [143, monad], [1, new Map<string, SafeRead>([[A, { kind: "none" }], [B, { kind: "none" }]])]]);
@@ -226,11 +231,14 @@ describe("buildLines", () => {
 });
 
 describe("readSafes", () => {
+  beforeEach(() => clearChainIds());
+
   test("one eth_call per chunk to Multicall3 on the configured RPC; the public pool is not asked when it answered", async () => {
     const calls: string[] = [];
     const fetchFn = async (url: string, init?: RequestInit) => {
       calls.push(url);
       const parsed = JSON.parse(String(init?.body)) as unknown;
+      if (isChainId(parsed)) return chainIdAnswer(8453);
       if (Array.isArray(parsed)) {
         // The eth_getCode batch that confirms "no code": B has none.
         expect(parsed.map((p: { method: string; params: string[] }) => [p.method, p.params[0]])).toEqual([["eth_getCode", B]]);
@@ -243,7 +251,8 @@ describe("readSafes", () => {
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
     };
     const got = await readSafes({ chainId: 8453, name: "Base", pool: "base" }, [A, B, A.toUpperCase().replace("0X", "0x")], { rpcUrls: "https://rpc.example", fetchFn, deadlineMs: 2_000 });
-    expect(calls).toEqual(["https://rpc.example", "https://rpc.example"]);
+    // eth_chainId once, then the aggregate3 call and the eth_getCode batch.
+    expect(calls).toEqual(["https://rpc.example", "https://rpc.example", "https://rpc.example"]);
     expect(got.get(A)).toEqual(safe([PASSKEY_SHARED_SIGNER]));
     expect(got.get(B)).toEqual({ kind: "none" });
   });
@@ -251,6 +260,7 @@ describe("readSafes", () => {
   test("empty answers where eth_getCode finds code are 'not read', not 'not deployed'", async () => {
     const fetchFn = async (_url: string, init?: RequestInit) => {
       const parsed = JSON.parse(String(init?.body)) as unknown;
+      if (isChainId(parsed)) return chainIdAnswer(8453);
       if (Array.isArray(parsed)) return new Response(JSON.stringify(parsed.map((p: { id: number }) => ({ id: p.id, result: "0x6080" }))));
       return new Response(JSON.stringify({ result: answer(["none"]) }));
     };
@@ -260,8 +270,11 @@ describe("readSafes", () => {
 
   test("a public answer counts only when two hosts agree", async () => {
     let n = 0;
+    let asked = 0;
     const fetchFn = async (_url: string, init?: RequestInit) => {
+      if (isChainId(JSON.parse(String(init?.body)))) return chainIdAnswer(143);
       n += 1;
+      asked += 1;
       const body = JSON.parse(String(init?.body)) as { params: [{ data: `0x${string}` }] };
       const count = (decodeFunctionData({ abi, data: body.params[0].data }).args[0] as readonly unknown[]).length / 6;
       // Every host gives a different owner: nothing may be taken.
@@ -269,7 +282,100 @@ describe("readSafes", () => {
       return new Response(JSON.stringify({ result: answer(Array.from({ length: count }, () => ({ owners: [owner], threshold: 1 }))) }));
     };
     const got = await readSafes({ chainId: 143, name: "Monad", pool: "monad" }, [A], { fetchFn, deadlineMs: 2_000, rotation: 0 });
+    expect(asked).toBeGreaterThan(1);
     expect(got.size).toBe(0);
+  });
+
+  // ---- review r2 of #58 ----
+
+  test("an RPC that serves another chain is never taken: eth_chainId first, asked once per URL and kept", async () => {
+    const calls: { url: string; method: string }[] = [];
+    // ETHEREUM_RPC_URLS set to a Base RPC by mistake: it would answer a passing Safe at the sibling address.
+    const fetchFn = async (url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body)) as { method?: string; params?: [{ data: `0x${string}` }] };
+      calls.push({ url, method: Array.isArray(parsed) ? "batch" : String(parsed.method) });
+      if (isChainId(parsed)) return chainIdAnswer(url === "https://base.example" ? 8453 : 1);
+      const count = (decodeFunctionData({ abi, data: parsed.params![0].data }).args[0] as readonly unknown[]).length / 6;
+      return new Response(JSON.stringify({ result: answer(Array.from({ length: count }, () => ({ owners: [PASSKEY_SHARED_SIGNER, OTHER], threshold: 1 }))) }));
+    };
+    const eth = { chainId: 1, name: "Ethereum", pool: "ethereum" as const };
+    const many = Array.from({ length: 61 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, "0")}`);
+    const got = await readSafes(eth, many, { rpcUrls: "https://base.example", fetchFn: async (u, i) => (u === "https://base.example" ? fetchFn(u, i) : new Response("no", { status: 500 })), deadlineMs: 2_000, rotation: 0 });
+    expect(got.size).toBe(0);
+    expect(calls.filter((c) => c.url === "https://base.example").map((c) => c.method)).toEqual(["eth_chainId"]);
+    // A second run in the same isolate does not ask eth_chainId again, and still refuses that RPC.
+    await readSafes(eth, [A], { rpcUrls: "https://base.example", fetchFn: async (u, i) => (u === "https://base.example" ? fetchFn(u, i) : new Response("no", { status: 500 })), deadlineMs: 2_000, rotation: 0 });
+    expect(calls.filter((c) => c.url === "https://base.example").map((c) => c.method)).toEqual(["eth_chainId"]);
+    // The right chain: asked once for two chunks and two runs.
+    calls.length = 0;
+    await readSafes(eth, many, { rpcUrls: "https://eth.example", fetchFn, deadlineMs: 2_000, rotation: 0 });
+    const again = await readSafes(eth, [A], { rpcUrls: "https://eth.example", fetchFn, deadlineMs: 2_000, rotation: 0 });
+    expect(again.get(A)?.kind).toBe("safe");
+    expect(calls.filter((c) => c.method === "eth_chainId").length).toBe(1);
+  });
+
+  test("the deadline stops the run: nothing is asked after it, and what is in flight is cancelled", async () => {
+    const started: number[] = [];
+    let aborted = 0;
+    let n = 0;
+    const fetchFn = (_url: string, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        started.push(Date.now());
+        const parsed = JSON.parse(String(init?.body)) as { method?: string; params?: [{ data: `0x${string}` }] };
+        const t = setTimeout(() => {
+          if (isChainId(parsed)) return resolve(chainIdAnswer(143));
+          // Every host a different owner: no agreement, so without a stop the pool would go on to its next wave.
+          n += 1;
+          const count = (decodeFunctionData({ abi, data: parsed.params![0].data }).args[0] as readonly unknown[]).length / 6;
+          resolve(new Response(JSON.stringify({ result: answer(Array.from({ length: count }, () => ({ owners: [`0x${String(n).padStart(40, "7")}`], threshold: 1 }))) })));
+        }, 40);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(t);
+          aborted += 1;
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      });
+    const t0 = Date.now();
+    const got = await readSafes({ chainId: 143, name: "Monad", pool: "monad" }, [A], { fetchFn, deadlineMs: 60, rotation: 0 });
+    const done = Date.now();
+    const atReturn = started.length;
+    await new Promise((r) => setTimeout(r, 250));
+    expect(got.size).toBe(0);
+    expect(done - t0).toBeLessThan(200);
+    // No RPC started after the deadline returned, and the ones in flight were told to stop.
+    expect(started.length).toBe(atReturn);
+    expect(started.every((t) => t - t0 < 80)).toBe(true);
+    expect(aborted).toBeGreaterThan(0);
+  });
+});
+
+describe("readPooled: a later wave asks only what is still unsettled", () => {
+  test("a chunk agreed in the first wave is never asked again", async () => {
+    const asked: string[][] = [];
+    const out = new Map<string, string>();
+    const X = ["x1", "x2"];
+    const Y = ["y1", "y2"];
+    let host = 0;
+    await readPooled(
+      [X, Y],
+      { own: [], public: ["https://h1.example", "https://h2.example", "https://h3.example", "https://h4.example"], phaseMs: 1_000, wave: 2, publicHosts: 4 },
+      {
+        // X: every host agrees. Y: each host says something else, so Y needs another wave.
+        ask: async (url, which) => {
+          asked.push([url, ...which]);
+          host += 1;
+          return which.map((a) => (a.startsWith("x") ? `ok-${a}` : `${a}-${url}`));
+        },
+        key: (t) => t,
+      },
+      new RunHealth([]),
+      out,
+    );
+    expect(host).toBe(6);
+    expect(out.get("x1")).toBe("ok-x1");
+    expect(out.has("y1")).toBe(false);
+    const late = asked.filter(([u]) => u === "https://h3.example" || u === "https://h4.example");
+    expect(late.map((a) => a.slice(1))).toEqual([Y, Y]);
   });
 });
 
@@ -282,6 +388,39 @@ const reading = (asOf: string): OwnerReading => ({ asOf, lines: [], chains: [] }
 
 describe("loadOwnerReading: cache an hour, refresh throttled on the Worker", () => {
   beforeEach(() => clearOwnerCache());
+
+  test("cold cache: concurrent requests share one scan per isolate, never one each", async () => {
+    const { kv } = memoryKv();
+    let computed = 0;
+    const compute = async () => {
+      computed += 1;
+      await new Promise((r) => setTimeout(r, 20));
+      return reading(`r${computed}`);
+    };
+    const t0 = 1_800_000_000_000;
+    const got = await Promise.all(Array.from({ length: 10 }, (_, i) => loadOwnerReading(kv, compute, { now: t0 + i })));
+    expect(computed).toBe(1);
+    expect(got.every((g) => g.reading.asOf === "r1" && !g.pending)).toBe(true);
+  });
+
+  test("cold cache: when that one scan fails, the others are told a reading is being taken; none scans", async () => {
+    let computed = 0;
+    const compute = async () => {
+      computed += 1;
+      await new Promise((r) => setTimeout(r, 10));
+      throw new Error("rpc down");
+    };
+    const t0 = 1_800_000_000_000;
+    const first = loadOwnerReading(undefined, compute, { now: t0 });
+    const second = await loadOwnerReading(undefined, compute, { now: t0 + 1 });
+    expect(second.pending).toBe(true);
+    expect(second.reading.lines).toEqual([]);
+    expect(computed).toBe(1);
+    await expect(first).rejects.toThrow("rpc down");
+    const html = ownersSection(second, new Map(), { csrf: "t", now: t0 }).html;
+    expect(html).toContain("A first reading is being taken");
+    expect(html).not.toContain("below the minimum");
+  });
 
   test("served from cache within the hour, computed again after it", async () => {
     const { kv } = memoryKv();
@@ -341,7 +480,7 @@ describe("ownersSection", () => {
   const held = new Map([["aaaaaaaa-0000", { held: 12.5, floor: false }], ["bbbbbbbb-0000", { held: 40, floor: true }]]);
 
   test("count of accounts below the minimum: per account, not per chain; test accounts apart", () => {
-    expect(summarize(lines)).toEqual({ below: 1, deployed: 2, unread: 0, testBelow: 1 });
+    expect(summarize(lines)).toEqual({ below: 1, unknown: 0, ok: 1, total: 2, unread: 0, testBelow: 1 });
   });
 
   test("one user's Base and Monad rows (two account keys, one user id) are one account: Base ok, Monad below is 1 of 1", () => {
@@ -352,12 +491,12 @@ describe("ownersSection", () => {
       [1, new Map<string, SafeRead>([[A, { kind: "none" }], [B, { kind: "none" }]])],
     ]);
     const l = buildLines(rows, reads);
-    expect(summarize(l)).toEqual({ below: 1, deployed: 1, unread: 0, testBelow: 0 });
+    expect(summarize(l)).toEqual({ below: 1, unknown: 0, ok: 0, total: 1, unread: 0, testBelow: 0 });
     const now = 1_800_000_000_000;
     expect(ownersSection({ reading: { asOf: new Date(now).toISOString(), lines: l, chains: [] }, storedAt: now }, new Map(), { csrf: "t", now }).html).toContain("1 of 1 account below the minimum");
     // Test rows stay apart, per user too.
     const t = buildLines(rows.map((r) => ({ ...r, is_test: 1 })), reads);
-    expect(summarize(t)).toEqual({ below: 0, deployed: 0, unread: 0, testBelow: 1 });
+    expect(summarize(t)).toEqual({ below: 0, unknown: 0, ok: 0, total: 0, unread: 0, testBelow: 1 });
   });
 
   test("sorted by balance, accounts without a figure last", () => {
@@ -383,6 +522,64 @@ describe("ownersSection", () => {
     expect(refused).toContain("Not refreshed");
     const cut = ownersSection({ ...load, reading: { ...load.reading, truncated: { cap: 2000 } } }, held, { csrf: "tok", now }).html;
     expect(cut).toContain("only the oldest 2,000 accounts");
+  });
+});
+
+describe("review r2 of #58: one recovery file is one method; an unread chain is never a pass", () => {
+  const DERIVED = "0x5555555555555555555555555555555555555555";
+  const fileGuardian = (owners: string[]) => safe(owners, 1, [SAFE7579_ADAPTER, RECOVERY_MODULE], { enabled: true, guardians: [GUARDIAN], threshold: 1 });
+
+  test("after a lone finalize, the owner derived from the file and the file as guardian are one method: below", () => {
+    // D1 says the Safe was created with the passkey; the chain shows an owner no record explains, beside the file's guardian.
+    const lines = buildLines([row({})], new Map([[8453, new Map<string, SafeRead>([[A, fileGuardian([DERIVED])]])]]));
+    expect(fileOwnersOf(fileGuardian([DERIVED]), [PASSKEY_SHARED_SIGNER])).toEqual([DERIVED]);
+    expect(methodsOf(fileGuardian([DERIVED]), A, [DERIVED])).toEqual({ signing: 1, recovery: 1, total: 1, fromFile: 1, ok: false });
+    expect(lineState(lines[0])).toBe("below");
+    const now = 1_800_000_000_000;
+    const html = ownersSection({ reading: { asOf: new Date(now).toISOString(), lines, chains: [] }, storedAt: now }, new Map(), { csrf: "t", now }).html;
+    expect(html).toContain("1 of 1 account below the minimum");
+    expect(html).toContain("counted with the recovery file");
+  });
+
+  test("the passkey beside the file's owner and guardian: two methods, it holds", () => {
+    expect(methodsOf(fileGuardian([PASSKEY_SHARED_SIGNER, DERIVED]), A, [DERIVED])).toEqual({ signing: 2, recovery: 1, total: 2, fromFile: 1, ok: true });
+    const lines = buildLines([row({})], new Map([[8453, new Map<string, SafeRead>([[A, fileGuardian([PASSKEY_SHARED_SIGNER, DERIVED])]])]]));
+    expect(lineState(lines[0])).toBe("ok");
+  });
+
+  test("an owner a record explains is its own method: the owner set's wallet backup, or the D1 creation owners of the user's other row", () => {
+    const set: OwnerSet = { backup: OTHER, kind: "wallet", verifiedAt: "t", owners: [OTHER] };
+    const viaSet = buildLines([row({})], new Map([[8453, new Map<string, SafeRead>([[A, fileGuardian([OTHER])]])]]), undefined, new Map([["aaaaaaaa-0000", set]]));
+    expect(lineState(viaSet[0])).toBe("ok");
+    // A sibling on Ethereum (no D1 row there) holds the owners the user's Base row records.
+    const rows = [row({ owners_json: JSON.stringify([OTHER]) })];
+    const sibling = buildLines(rows, new Map([[8453, new Map<string, SafeRead>([[A, fileGuardian([OTHER])]])], [1, new Map<string, SafeRead>([[A, fileGuardian([OTHER])]])]]));
+    expect(sibling.map((l) => [l.chainId, lineState(l)])).toEqual([[8453, "ok"], [1, "ok"]]);
+    // No guardian beside it: nothing is the file's, an unexplained owner is just a signer.
+    expect(fileOwnersOf(safe([PASSKEY_SHARED_SIGNER, DERIVED]), [])).toEqual([]);
+  });
+
+  test("Base passes, Ethereum did not answer for that address: unknown, not 0 of 1 below", () => {
+    const rows = [row({})];
+    const reads = new Map([[8453, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER, OTHER])]])], [143, new Map<string, SafeRead>([[A, { kind: "none" }]])]]);
+    const lines = buildLines(rows, reads);
+    const unlisted = unlistedUnread(rows, reads);
+    expect(summarize(lines, unlisted)).toEqual({ below: 0, unknown: 1, ok: 0, total: 1, unread: 0, testBelow: 0 });
+    const now = 1_800_000_000_000;
+    const html = ownersSection({ reading: { asOf: new Date(now).toISOString(), lines, unlisted, chains: [] }, storedAt: now }, new Map(), { csrf: "t", now }).html;
+    expect(html).toContain('0 of 1 account below the minimum</b>, <b class="rg-bad">1 unknown</b>');
+    expect(html).toContain("0 meeting it");
+    // Every chain answered: the same account passes.
+    const all = new Map([...reads, [1, new Map<string, SafeRead>([[A, { kind: "none" }]])]]);
+    expect(summarize(buildLines(rows, all), unlistedUnread(rows, all))).toEqual({ below: 0, unknown: 0, ok: 1, total: 1, unread: 0, testBelow: 0 });
+  });
+
+  test("an unread line makes its user unknown; a chain read below still counts as below", () => {
+    const rows = [row({}), row({ account_key: "aaaaaaaa-mon", chain_id: 143, address: B })];
+    const okBase = new Map([[8453, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER, OTHER])], [B, { kind: "none" }]])], [1, new Map<string, SafeRead>([[A, { kind: "none" }], [B, { kind: "none" }]])]]);
+    expect(summarize(buildLines(rows, okBase), unlistedUnread(rows, okBase))).toMatchObject({ below: 0, unknown: 1, ok: 0, total: 1, unread: 1 });
+    const belowBase = new Map([...okBase, [8453, new Map<string, SafeRead>([[A, safe([PASSKEY_SHARED_SIGNER])], [B, { kind: "none" }]])]]);
+    expect(summarize(buildLines(rows, belowBase), unlistedUnread(rows, belowBase))).toMatchObject({ below: 1, unknown: 0, ok: 0, total: 1 });
   });
 });
 
