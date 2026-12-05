@@ -57,6 +57,7 @@ import {
   clearSessionCookie,
   flashCookie,
   FLASH_COPY,
+  maskEmail,
   fragmentBody,
   gateView,
   mailsSection,
@@ -110,6 +111,7 @@ import { accountsView, costsView, engineView, moreView, pulseSection, yieldView 
 import { capNow, loadAccountCap, loadConsole, parseConsoleEnv } from "./console-data";
 import { type CapConfirm } from "./console-views";
 import { DEFAULT_CAP_USDC, parseCapInput, usdc } from "./account-cap-model";
+import { issueSupportLink, lookupSupport, supportView, type Lookup } from "./support-signin";
 import { appendCapOverride, CapConflict, CapOutcomeUnknown, CapTableMissing, newestOverrideOf, resolveAccountKey } from "./account-caps-store";
 import { checkCapConfirmToken, issueCapConfirmToken } from "./account-caps-confirm";
 import { archiveTarget } from "./archive";
@@ -898,6 +900,36 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
       else outcome = { status: 400, tone: "bad", text: `Not applied: ${(e as Error).message}.` };
     }
     return accountsPage({ text: outcome.text, tone: outcome.tone }, outcome.status);
+  }
+
+  // ---- support sign-in link (otto/mamoru-astro#58, support_signin_links from ottodevs/mamoru#488) ----
+  if (sectionPath === "/ops/accounts/support" && (request.method === "GET" || request.method === "POST")) {
+    const db = env.MAMORU_DB;
+    const now = new Date();
+    const page = (o: { key: string; lookup: Lookup | null; issued?: { url: string; expiresAt: number }; notice?: { text: string; tone: "plain" | "bad" } }, status = 200) =>
+      respond({ ...supportView({ csrf: session.csrf, now, ...o }), status });
+    if (request.method === "GET") {
+      const key = (url.searchParams.get("key") ?? "").trim();
+      if (!key) return page({ key: "", lookup: null });
+      if (!db) return page({ key, lookup: null, notice: { text: "The database is not connected.", tone: "bad" } }, 503);
+      return page({ key, lookup: await lookupSupport(db, key) });
+    }
+    const key = String(form?.get("key") ?? "").trim();
+    if (!csrfOk || !form) return page({ key, lookup: null, notice: { text: FLASH_COPY.bad, tone: "bad" } }, 403);
+    if (!db) return page({ key, lookup: null, notice: { text: "No link issued: the database is not connected.", tone: "bad" } }, 503);
+    // The form carries the full key: exactly one account, or nothing is written.
+    const lookup = await lookupSupport(db, key);
+    if (lookup.kind !== "one" || lookup.diagnostic.accountKey.toLowerCase() !== key.toLowerCase()) return page({ key, lookup, notice: { text: "No link issued: that is not exactly one account.", tone: "bad" } }, 400);
+    if (lookup.diagnostic.links === null) return page({ key, lookup, notice: { text: "No link issued: the support links table is not on this database yet.", tone: "bad" } }, 503);
+    let issued: { url: string; expiresAt: number };
+    try {
+      issued = await issueSupportLink(db, lookup.diagnostic, now);
+    } catch {
+      return page({ key, lookup, notice: { text: "No link issued: the database refused the write. Try again.", tone: "bad" } }, 503);
+    }
+    // Who issued it and for which account goes to the log; the link never does.
+    console.log(`support link issued for ${lookup.diagnostic.accountKey.slice(0, 8)} by ${maskEmail(session.email)}`);
+    return page({ key, lookup: await lookupSupport(db, key), issued });
   }
 
 
