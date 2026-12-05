@@ -253,9 +253,27 @@ function drawers(m: ConsoleModel, now: Date, csrf?: string): string {
 ${sheet("Positions", `${a.positions.filter((p) => p.inRange).length} of ${a.positions.length} in range`, a.positions.length ? `<ul class="c-poslist">${pos}</ul>` : `<p class="c-empty">No position open. ${a.idle >= 0.01 ? money(a.idle) + " is waiting to be placed." : ""}</p>`)}
 ${authorizationSheet(m, m.caps.byKey.get(a.key.toLowerCase()), now, csrf)}
 ${sheet("Engine activity", m.operator ? "Newest first" : "Not connected yet", ops ? `<ul class="c-feed">${ops}</ul>` : `<p class="c-empty">No recent operations reported.</p>`)}
+${viewAsUser(a.key, csrf)}
 </div></template>`;
     })
     .join("");
+}
+
+/**
+ * otto/mamoru#485: opens the account's Home and Portfolio in the app, read-only, in a new tab. A form, so the link is made
+ * on request, recorded and shown once; only where the drawer carries a CSRF token (Accounts).
+ */
+function viewAsUser(key: string, csrf?: string): string {
+  if (!csrf) return `<p class="c-foot">To view this account as its owner sees it, open it from <a href="/ops/accounts">Accounts</a>.</p>`;
+  return `<form method="post" action="/ops/accounts/view" target="_blank" class="c-foot">${csrfField(csrf)}<input type="hidden" name="key" value="${esc(key)}" /><button type="submit" class="c-linkish">View as user</button> Home and Portfolio as the owner sees them, read-only. Each view is recorded.</form>`;
+}
+
+/** The page the view form answers with: the one-time link to the read-only view, shown once. */
+export function viewLinkView(o: { key: string; url: string | null; notice?: string }): SectionView {
+  const body = o.url
+    ? `<p class="c-empty">A read-only view of account ${esc(o.key)} is ready. It opens once, within ten minutes, and nothing can be signed or changed from it. The link is shown only here.</p><p class="c-foot"><a href="${esc(o.url)}" target="_blank" rel="noopener noreferrer">Open the view</a></p>`
+    : `<p class="c-empty" role="alert">${esc(o.notice ?? "No view was opened.")}</p>`;
+  return view("accounts", "View as user", sheet("View as user", null, body + `<p class="c-foot"><a href="/ops/accounts">Back to Accounts</a></p>`));
 }
 
 function poolStack(m: ConsoleModel): string {

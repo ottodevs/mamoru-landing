@@ -57,6 +57,7 @@ import {
   clearSessionCookie,
   flashCookie,
   FLASH_COPY,
+  maskEmail,
   fragmentBody,
   gateView,
   mailsSection,
@@ -106,10 +107,11 @@ import {
   maxIdOf as flagMaxIdOf,
   type FlagChangeRow,
 } from "./ops-flags-store";
-import { accountsView, costsView, engineView, moreView, pulseSection, yieldView as yieldConsoleView } from "./console-views";
+import { accountsView, costsView, engineView, moreView, viewLinkView, pulseSection, yieldView as yieldConsoleView } from "./console-views";
 import { capNow, loadAccountCap, loadConsole, parseConsoleEnv } from "./console-data";
 import { type CapConfirm } from "./console-views";
 import { DEFAULT_CAP_USDC, parseCapInput, usdc } from "./account-cap-model";
+import { issueView, ViewEnvUnknown, ViewTableMissing } from "./ops-view";
 import { appendCapOverride, CapConflict, CapOutcomeUnknown, CapTableMissing, newestOverrideOf, resolveAccountKey } from "./account-caps-store";
 import { checkCapConfirmToken, issueCapConfirmToken } from "./account-caps-confirm";
 import { archiveTarget } from "./archive";
@@ -822,6 +824,32 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
   }
   if (sectionPath === "/ops/more" && request.method === "GET") {
     return flashed(moreView(OPS_SECTIONS));
+  }
+
+  // ---- view as user (otto/mamoru#485, ops_views from ottodevs/mamoru) ----
+  if (url.pathname === "/ops/accounts/view" && request.method === "POST") {
+    const key = String(form?.get("key") ?? "").trim();
+    const page = (o: { url: string | null; notice?: string }, status: number) => respond({ ...viewLinkView({ key, ...o }), status });
+    if (!csrfOk || !form) return page({ url: null, notice: FLASH_COPY.bad }, 403);
+    const db = env.MAMORU_DB;
+    if (!db) return page({ url: null, notice: "No view opened: the database is not connected." }, 503);
+    let resolved: Awaited<ReturnType<typeof resolveAccountKey>>;
+    try {
+      resolved = await resolveAccountKey(db, key);
+    } catch {
+      return page({ url: null, notice: "No view opened: the accounts could not be read." }, 503);
+    }
+    if (resolved.kind !== "one") return page({ url: null, notice: "No view opened: that is not exactly one account." }, 400);
+    try {
+      const link = await issueView(db, { accountKey: resolved.accountKey, env: resolved.env, viewer: session.email }, new Date());
+      // Who asked and for which account goes to the log (the row keeps the full record); the link never does.
+      console.log(`ops view issued for ${resolved.accountKey.slice(0, 8)} by ${maskEmail(session.email)}`);
+      return page({ url: link }, 200);
+    } catch (e) {
+      if (e instanceof ViewEnvUnknown) return page({ url: null, notice: "No view opened: that account has no prod or beta environment." }, 400);
+      if (e instanceof ViewTableMissing) return page({ url: null, notice: "No view opened: the views table is not on this database yet." }, 503);
+      return page({ url: null, notice: "No view opened: the database refused the write. Try again." }, 503);
+    }
   }
 
   // ---- a cap per account (otto/mamoru-astro#25, account_cap_overrides from ottodevs/mamoru#109) ----
