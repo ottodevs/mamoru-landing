@@ -51,6 +51,7 @@ const films = [
         <div class="alloc-more">
           <p class="lead">{alloc.body}</p>
           <p class="note">{alloc.note}</p>
+          {alloc.detail.map((line) => <p class="note detail">{line}</p>)}
         </div>
       </div>
     </div>
@@ -323,6 +324,16 @@ const films = [
     letter-spacing: 0.2em;
     text-transform: uppercase;
     color: var(--emerald);
+  }
+  .note.detail {
+    margin-top: 0.6rem;
+    padding-top: 0;
+    border-top: 0;
+    font-size: 0.8rem;
+    letter-spacing: 0;
+    line-height: 1.45;
+    text-transform: none;
+    color: color-mix(in srgb, var(--ink) 62%, var(--paper));
   }
 
   /* The phone: the tall film (1408x1292 board), the messages over the column, the lead and note under the stage. */

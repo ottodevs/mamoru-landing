@@ -34,7 +34,7 @@ describe("open instant", () => {
       "The principal keeps working. The yield becomes stablecoins.",
     );
     expect(OPEN_COPY.works.moves.map((m) => m.title)).toEqual(["Fund", "Mamoru works", "You save"]);
-    expect(OPEN_COPY.spend.heading).toBe("DeFi yield for the real world");
+    expect(OPEN_COPY.spend.heading).toBe("Your yield, in dollars");
     expect(OPEN_COPY.questions.heading).toBe("FAQs");
     expect("split" in OPEN_COPY).toBe(false);
     expect("enter" in OPEN_COPY).toBe(false);
@@ -48,11 +48,11 @@ describe("open instant", () => {
     expect(OPEN_COPY.onboard.screens[0].body[0]).toBe("Send USDC on Base. Any other token or network won't reach your account.");
     expect(OPEN_COPY.onboard.screens.flatMap((s) => s.body).join(" ")).not.toMatch(/\bETH\b/);
     expect(OPEN_COPY.onboard.screens[1].body[0]).toBe(
-      "Yield is reinvested. You can transfer part or all of it whenever you want.",
+      "Yield comes back as USDC and keeps earning. Withdraw part or all of it whenever you want.",
     );
     expect(OPEN_COPY.onboard.screens[2].body).toEqual([
-      "No forced lockups or third-party dependencies.",
-      "Free to exit anytime.",
+      "No lockups. Your passkey owns the account, and only it can take money out.",
+      "Withdraw or stop at any time.",
     ]);
     expect(OPEN_COPY.onboard.screens.every((s) => s.mix === false)).toBe(true);
   });
@@ -65,7 +65,7 @@ describe("open instant", () => {
     expect(OPEN_COPY.works.scene.coin).toBe("USDC");
     expect(OPEN_COPY.allocation.heading).toEqual(["Three positions.", "One growing reserve."]);
     expect(OPEN_COPY.allocation.mix.reduce((sum, m) => sum + m.pct, 0)).toBe(100);
-    expect(OPEN_COPY.allocation.mix.map((m) => `${m.pct}% ${m.name}`)).toEqual(["15% Growth", "35% Balance", "50% Stables"]);
+    expect(OPEN_COPY.allocation.mix.map((m) => `${m.pct}% ${m.name}`)).toEqual(["25% Growth", "25% Balanced", "50% Stable"]);
     expect(OPEN_COPY.allocation.body).toBe("Capital works. The yield is captured in stablecoins.");
     expect(OPEN_COPY.allocation.note).toBe("Half in stablecoins by rule");
     expect(OPEN_COPY.flow.messages.map((m) => m.lines.join(" "))).toEqual([
