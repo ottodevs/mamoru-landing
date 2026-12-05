@@ -12,7 +12,7 @@ export type LegalDoc = {
   sections: ReadonlyArray<{ heading: string; body: ReadonlyArray<string> }>;
 };
 
-const UPDATED = "2 November 2026";
+const UPDATED = "5 December 2026";
 
 export const TERMS: LegalDoc = {
   path: "/terms",
@@ -24,7 +24,7 @@ export const TERMS: LegalDoc = {
     {
       heading: "What Mamoru is",
       body: [
-        "Mamoru is software. It sets up a smart account that you own, and runs an automated operator that puts the funds in that account to work in on-chain liquidity positions and turns the yield into stablecoins.",
+        "Mamoru is software. It sets up a smart account that you own, and runs an automated operator that puts the funds in that account to work on Base, in lending vaults and liquidity pools, and turns the yield into USDC.",
         "Mamoru is not a bank, a broker, an exchange or an investment adviser. It does not take custody of your funds, and nothing on mamoru.lol or in the app is financial, legal or tax advice.",
         "There is no company behind Mamoru today. It is built and run by a small group of contributors. On these pages, \"we\" means them.",
       ],
@@ -32,22 +32,22 @@ export const TERMS: LegalDoc = {
     {
       heading: "Your account and your passkey",
       body: [
-        "Your account is a Safe smart account on the blockchain. It is controlled by a passkey stored on your device and synced by Apple or Google. Mamoru never holds your passkey or any key that can move your funds out of your account.",
-        "You are responsible for keeping your passkey and your devices safe. If you lose access to your passkey and its backup, Mamoru cannot recover it for you. Keep your recovery kit somewhere safe.",
+        "Your account is a Safe smart account on Base. Your passkey owns it. Depending on where you saved it, the passkey lives on one device or security key, or syncs through Apple, Google or a password manager. Mamoru never holds your passkey or any key that can move your funds out of your account.",
+        "You are responsible for keeping your passkey and your devices safe. If you lose every copy of your passkey, Mamoru cannot recover your account. The recovery kit shows how to reach your account without Mamoru; it does not replace your passkey.",
       ],
     },
     {
       heading: "What the operator can and cannot do",
       body: [
-        "When you start Mamoru, you sign a limited permission with your passkey. It lets the operator open, adjust and close liquidity positions and collect their fees, only through the contracts named in that permission.",
-        "Every move the operator makes must return funds to your own account. Moves between chains may only arrive at your own account on the other chain. The operator cannot send your funds anywhere else. Only you, with your passkey, can withdraw or transfer funds out.",
+        "When you start Mamoru, you sign a limited permission with your passkey. It lets the operator deposit into and withdraw from the lending vaults named in it, open, adjust and close positions in the pools named in it, collect their fees and make the swaps this needs, up to the amounts you approved and until a set date.",
+        "Every move the operator makes must return funds to your own account. It cannot send your funds anywhere else. The current version works on Base only. Only you, with your passkey, can withdraw or transfer funds out.",
         "While the product is young, Mamoru limits how much each account can hold.",
       ],
     },
     {
       heading: "Fees",
       body: [
-        "Mamoru's fee is 10% of the yield harvested from your positions, never of your deposit. No yield, no fee. Today the fee is counted but not yet taken. Before it is taken, we will say so here and in the app.",
+        "Mamoru's fee is 10% of the yield it collects for your account from 5 November 2026: the fees your pool positions collect and the growth of your vault shares. It is never taken from your deposit, and yield not yet collected is not charged. No yield, no fee. The fee is paid in USDC as its own line in the next withdrawal you sign. Network fees for the operator's transactions are paid from a small ETH reserve in your account.",
       ],
     },
     {
@@ -65,7 +65,7 @@ export const TERMS: LegalDoc = {
     {
       heading: "Third-party protocols and services",
       body: [
-        "Mamoru works on public blockchains and with protocols and services it does not control, such as Base, Uniswap, Safe and Circle. Their rules, fees, failures and changes are outside Mamoru's control.",
+        "Mamoru works on public blockchains and with protocols and services it does not control, such as Base, Uniswap, Morpho, Aave, Safe, Rhinestone, Circle (USDC), Coinbase (cbBTC), RPC providers and Cloudflare. Their rules, fees, failures and changes are outside Mamoru's control.",
       ],
     },
     {
@@ -117,18 +117,19 @@ export const PRIVACY: LegalDoc = {
     {
       heading: "What we keep",
       body: [
-        "Your account: the address of your smart account, the public key and ID of your passkey (never the passkey itself), the chains and positions it uses, and when it was created.",
+        "Your account: the address of your smart account, the public key and ID of your passkey (never the passkey itself), what your device reports about it (whether it can sync, and how it connects), when it last signed in, the chains and positions it uses, and when it was created.",
         "Your balances and positions over time, to show you your history. These are already public on the blockchain.",
         "How often your account is used, counted by day.",
-        "Feedback you send us, and a contact if you choose to add one.",
-        "Your email, only if you write to us or join a list.",
+        "Feedback you send us, and a contact if you choose to add one. A help request gets a case number.",
+        "Your email, only if you write to us or join the waitlist. Waitlist emails are kept on Cloudflare and the welcome note is sent through Loops.",
+        "Mamoru's operator runs on a server the contributors manage. It keeps your account's addresses, its permission and a record of every move it makes.",
       ],
     },
     {
       heading: "Cookies",
       body: [
-        "The app sets one cookie to keep you signed in. Your device also remembers which passkey belongs to your account.",
-        "mamoru.lol may set one random visitor ID to compare versions of the page. It is not set if your browser sends Do Not Track or Global Privacy Control.",
+        "The app sets one cookie to keep you signed in. Your device also remembers which passkey belongs to your account, and a few display choices, such as hiding amounts.",
+        "mamoru.lol may set one random visitor ID to compare versions of the page. It is not set if your browser sends Do Not Track or Global Privacy Control. mamoru.lol also remembers on your device whether you have seen its intro.",
       ],
     },
     {
@@ -141,7 +142,7 @@ export const PRIVACY: LegalDoc = {
       heading: "Who else sees data",
       body: [
         "Cloudflare hosts mamoru.lol and the app and keeps short-lived request logs.",
-        "Blockchain nodes (RPC providers) receive the requests needed to read and send transactions. Circle sees the transfers it handles when funds move between chains.",
+        "Blockchain nodes (RPC providers) receive the requests needed to read and send transactions.",
         "Price and pool data providers receive no personal data.",
         "Feedback is shared with the contributors in our internal chat. Emails are sent through Loops.",
         "Anything done on a blockchain is public and permanent.",
@@ -170,19 +171,26 @@ export const RISKS: LegalDoc = {
     {
       heading: "Smart contracts",
       body: [
-        "Your account, its modules and the protocols it uses are smart contracts. A bug or an exploit in any of them can lose funds.",
+        "Your account, its modules and the protocols it uses are smart contracts. A bug or an exploit in any of them can lose funds. Mamoru's own contracts and code are open source, but they have not had an external professional audit.",
       ],
     },
     {
       heading: "Liquidity positions",
       body: [
-        "Liquidity positions earn fees only while the price stays in their range. When prices move, a position can end up worth less than holding the same tokens. Fees can be lower than the cost of keeping a position in range.",
+        "Liquidity positions earn fees only while the price stays in their range. When prices move, a position can end up worth less than holding the same tokens. Fees can be lower than the cost of keeping a position in range. Over time, pool fees can be smaller than what a position loses to price moves.",
       ],
     },
     {
       heading: "Market prices",
       body: [
-        "Part of your funds can be held in assets such as BTC or ETH, whose prices can fall fast.",
+        "About half of the plan sits in the Balanced (USDC/cbBTC) and Growth (WETH/USDC) pools, so part of its value is held in BTC and ETH and moves with their prices, which can fall fast.",
+        "cbBTC is bitcoin wrapped by Coinbase. Its value depends on Coinbase holding the bitcoin behind it and honouring redemptions.",
+      ],
+    },
+    {
+      heading: "Lending vaults",
+      body: [
+        "The Stable half is lent through a Morpho vault (gtUSDCp) and an Aave vault (waBasUSDC). Lending carries the risk of borrower defaults and bad debt, of decisions by the vault's curator or the protocol's governance, and of times when a vault cannot pay out all at once.",
       ],
     },
     {
@@ -192,21 +200,27 @@ export const RISKS: LegalDoc = {
       ],
     },
     {
-      heading: "Blockchains and bridges",
+      heading: "Blockchains",
       body: [
-        "Networks can stop, slow down or get congested. Moving funds between chains can take time, and a transfer can be delayed or get stuck.",
+        "Base can stop, slow down or get congested. The current version does not move funds between chains. Older accounts bringing funds back from Monad can see that transfer delayed.",
       ],
     },
     {
       heading: "Automation",
       body: [
-        "Mamoru's operator is software. It can act late, not act, or make a move that turns out badly. Its permission is limited to your own account, but its decisions can still lose money.",
+        "Mamoru's operator is software. It can act late, not act, or make a move that turns out badly. Its permission is limited to your own account, but its decisions can still lose money. A guardian key can pause it; while paused, positions are not managed.",
       ],
     },
     {
       heading: "Your passkey",
       body: [
-        "Only your passkey can move funds out. If you lose it and its backup, your funds can become impossible to reach.",
+        "Only your passkey can move funds out. Some passkeys live on one device only. If you lose every copy, your funds can become impossible to reach.",
+      ],
+    },
+    {
+      heading: "Costs",
+      body: [
+        "Network fees and swap costs are paid from your account. On a small balance they can take a large share of the yield.",
       ],
     },
     {
