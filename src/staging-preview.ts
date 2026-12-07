@@ -61,6 +61,16 @@ function isStagingChannel(env: StagingSelfEnv): boolean {
   return env.DEPLOY_CHANNEL === "staging";
 }
 
+/**
+ * Design explorations under /explore/ (sample data, for Ot and Brais) live on the staging/previews channels only,
+ * seen through the gated /ops/preview. Production answers them 404 even if a staging merge ever carries the pages
+ * into main, so they can never be public on mamoru.lol.
+ */
+export function internalOnlyOnProd(pathname: string, env: StagingSelfEnv): boolean {
+  if (isStagingChannel(env)) return false;
+  return pathname === "/explore" || pathname.startsWith("/explore/");
+}
+
 function isStaticAsset(pathname: string): boolean {
   return ASSET_EXTENSIONS.test(pathname);
 }
