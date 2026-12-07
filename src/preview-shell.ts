@@ -30,7 +30,7 @@ export const SHELL_PURE_JS = String.raw`var MFB = (function () {
   // No dot segments, plain or percent-encoded (any case), and no encoded slash or backslash: the address bar
   // and the frame address are built from this, so it can never name a path outside the alias.
   function path(p) {
-    if (!(str(p, 2300) && str(p.split(/[?#]/)[0], 300) && p.length > 0 && p.charAt(0) === "/" && p.charAt(1) !== "/" && p.indexOf("\\") < 0 && !CONTROL.test(p))) return false;
+    if (!(str(p, 2300) && str(p.split(/[?#]/)[0], 300) && str(p.slice(p.split(/[?#]/)[0].length), 2000) && p.length > 0 && p.charAt(0) === "/" && p.charAt(1) !== "/" && p.indexOf("\\") < 0 && !CONTROL.test(p))) return false;
     var segs = p.split(/[?#]/)[0].split("/");
     for (var i = 0; i < segs.length; i++) {
       if (/^(\.|%2e){1,2}$/i.test(segs[i]) || /%2f|%5c/i.test(segs[i])) return false;
