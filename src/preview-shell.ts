@@ -30,7 +30,7 @@ export const SHELL_PURE_JS = String.raw`var MFB = (function () {
   // No dot segments, plain or percent-encoded (any case), and no encoded slash or backslash: the address bar
   // and the frame address are built from this, so it can never name a path outside the alias.
   function path(p) {
-    if (!(str(p, 300) && p.length > 0 && p.charAt(0) === "/" && p.charAt(1) !== "/" && p.indexOf("\\") < 0 && !CONTROL.test(p))) return false;
+    if (!(str(p, 2300) && str(p.split(/[?#]/)[0], 300) && p.length > 0 && p.charAt(0) === "/" && p.charAt(1) !== "/" && p.indexOf("\\") < 0 && !CONTROL.test(p))) return false;
     var segs = p.split(/[?#]/)[0].split("/");
     for (var i = 0; i < segs.length; i++) {
       if (/^(\.|%2e){1,2}$/i.test(segs[i]) || /%2f|%5c/i.test(segs[i])) return false;
@@ -121,7 +121,7 @@ export const SHELL_JS = String.raw`(function () {
       if (plainStaging(m.path)) return;
       var target = new URL(cfg.framePrefix + m.path, location.origin);
       // Dot segments (also %2e) could resolve outside the frame prefix: only same-origin paths under it are loaded.
-      if (target.origin !== location.origin || target.pathname.indexOf(cfg.framePrefix + "/") !== 0 || /%2e/i.test(m.path)) return;
+      if (target.origin !== location.origin || target.pathname.indexOf(cfg.framePrefix + "/") !== 0 || /%2e/i.test(m.path.split(/[?#]/)[0])) return;
       current = m.path;
       frame.src = target.pathname + target.search;
     } else if (m.type === "list") {

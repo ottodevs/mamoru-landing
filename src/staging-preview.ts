@@ -329,7 +329,7 @@ export async function proxyPreview(request: Request, env: ProxyEnv, url: URL): P
         sha: fullSha.slice(0, 40),
         deployedAt: deployedAt.slice(0, 40),
         inner: target.inner,
-        search: url.search.slice(0, 200),
+        search: url.search,
       }),
     )
     .transform(new Response(upstream.body, { status: upstream.status, headers }));
