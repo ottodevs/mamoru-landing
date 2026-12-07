@@ -131,9 +131,9 @@ export const SHELL_JS = String.raw`(function () {
 
 const SHELL_STYLE =
   "html,body{margin:0;height:100%;background:#f4f0e6}" +
-  ".pv-bar{position:fixed;left:0;right:0;top:0;height:30px;z-index:2;display:flex;justify-content:center;align-items:center;" +
+  ".pv-bar{position:fixed;left:0;right:0;top:0;height:30px;z-index:2;display:flex;justify-content:center;align-items:center;padding:0 .6rem;box-sizing:border-box;" +
   "background:#1c1c1c;color:#f4f0e6;font:12px/1.4 -apple-system,Segoe UI,sans-serif;letter-spacing:.02em;white-space:nowrap;overflow:hidden}" +
-  ".pv-bar a{color:#f4f0e6;margin-left:1rem}" +
+  "#pv-label{min-width:0;overflow:hidden;text-overflow:ellipsis}.pv-bar a{color:#f4f0e6;margin-left:1rem;flex:none}" +
   "#pv{position:fixed;left:0;right:0;top:30px;bottom:0;width:100%;height:calc(100% - 30px);border:0;background:#f4f0e6}";
 
 export function shellHeaders(nonce: string): Headers {
