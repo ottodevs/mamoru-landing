@@ -109,12 +109,14 @@ export function parseAggregate(addresses: readonly string[], returnData: `0x${st
   });
 }
 
-export async function rpcCall(url: string, to: string, data: string, fetchFn: OutsideFetch): Promise<`0x${string}`> {
+export async function rpcCall(url: string, to: string, data: string, fetchFn: OutsideFetch, signal?: AbortSignal): Promise<`0x${string}`> {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const res = await fetchFn(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    // `signal`: the caller's deadline, so an abandoned read stops instead of running on.
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
   });
   if (!res.ok) throw new Error(`rpc ${res.status}`);
   const body = (await res.json()) as { result?: unknown; error?: unknown };

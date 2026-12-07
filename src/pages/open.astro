@@ -20,7 +20,7 @@ import { APP_HREF, OPEN_COPY as copy } from "../open-copy";
 
   <main id="content">
     <section class="hero" id="top" aria-labelledby="hero-title">
-      <img class="mark" src="/mark-two-stones.png" width="84" height="84" alt="The Split" />
+      <img class="mark" src="/mark-two-stones.png" width="84" height="84" alt="" />
       <h1 id="hero-title">
         <span>{copy.hero.line1}</span>
         <span>{copy.hero.line2}</span>
@@ -40,6 +40,7 @@ import { APP_HREF, OPEN_COPY as copy } from "../open-copy";
         <div class="spend-copy">
           <h2 id="spend-title">{copy.spend.heading}</h2>
           <p class="body">{copy.spend.body}</p>
+<a class="qa-link" href={copy.spend.link.href} target="_blank" rel="noopener noreferrer">{copy.spend.link.label}</a>
           <a class="cta spend-cta js-launch" href={APP_HREF}>{copy.cta}</a>
         </div>
         <img
@@ -99,28 +100,6 @@ import { APP_HREF, OPEN_COPY as copy } from "../open-copy";
           {screen.body.map((para) => (
             <p class="onboard-body">{para}</p>
           ))}
-          {screen.mix ? (
-            <figure class="mix">
-              <div class="mix-bar" aria-hidden="true">
-                {copy.onboard.mix.map((seg) => (
-                  <div class={`mix-seg ${seg.tone}`} style={`flex:${seg.pct}`}>
-                    {seg.pct}%
-                  </div>
-                ))}
-              </div>
-              <ul class="mix-legend">
-                {copy.onboard.mix.map((seg) => (
-                  <li>
-                    <span class={`mix-dot ${seg.tone}`}></span>
-                    <span>
-                      <span class="mix-name">{seg.name} {seg.pct}%</span>
-                      {seg.note ? <span class="mix-note">{seg.note}</span> : null}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </figure>
-          ) : null}
           <div class="onboard-actions">
             {index < copy.onboard.screens.length - 1 ? (
               <>

@@ -192,7 +192,7 @@ export const FLASH_COPY: Record<Exclude<Flash, "">, string> = {
   bad: "That did not go through. Try again.",
 };
 
-export type SectionId = "overview" | "yield" | "accounts" | "engine" | "money" | "costs" | "more" | "mails" | "infra" | "registry" | "experiments" | "settings" | "functions" | "archive" | "lab" | "gate";
+export type SectionId = "overview" | "yield" | "accounts" | "engine" | "money" | "costs" | "more" | "mails" | "infra" | "registry" | "experiments" | "settings" | "functions" | "archive" | "lab" | "owners" | "gate";
 
 export type OpsSection = {
   id: string;
@@ -211,8 +211,16 @@ export type OpsSection = {
 /** otto/mamoru-astro#35: one entry of an in-page sub-navigation. `id` is the SectionId the page renders as. */
 export type SubnavItem = { id: string; label: string; href: string };
 
-/** Engine and Money are one nav entry each; their pages are told apart by a hairline tab row at the top. */
+/** Accounts, Engine and Money are one nav entry each; their pages are told apart by a hairline tab row at the top. */
 export const OPS_SUBNAV: Readonly<Record<string, { label: string; items: readonly SubnavItem[] }>> = {
+  // otto/mamoru#487: who can sign for each account, beside the account list.
+  accounts: {
+    label: "Accounts",
+    items: [
+      { id: "accounts", label: "Accounts", href: "/ops/accounts" },
+      { id: "owners", label: "Signing methods", href: "/ops/accounts/owners" },
+    ],
+  },
   engine: {
     label: "Engine",
     items: [
@@ -237,7 +245,7 @@ export function navOf(section: string): string {
   return section;
 }
 
-/** The hairline tab row of Engine and Money, as plain links: no script needed. "" for every other section. */
+/** The hairline tab row of Accounts, Engine and Money, as plain links: no script needed. "" for every other section. */
 export function renderSubnav(section: string): string {
   const nav = navOf(section);
   const group = OPS_SUBNAV[nav];
@@ -262,7 +270,7 @@ export const OPS_SECTIONS: readonly OpsSection[] = [
   // otto/mamoru-astro#24: five views that answer what the operators open the console for, in this order.
   { id: "overview", label: "Pulse", href: "/ops", tab: "Pulse" },
   { id: "yield", label: "Yield", href: "/ops/yield", tab: "Yield" },
-  { id: "accounts", label: "Accounts", href: "/ops/accounts", tab: "Accounts" },
+  { id: "accounts", label: "Accounts", href: "/ops/accounts", tab: "Accounts", also: ["owners"] },
   // otto/mamoru-astro#35: Engine = Status, Settings, Functions; Money = Costs, Funding, Registry. See OPS_SUBNAV.
   { id: "engine", label: "Engine", href: "/ops/engine", tab: "Engine", also: ["settings", "functions"] },
   { id: "money", label: "Money", href: "/ops/money", tab: "Money", also: ["costs", "infra", "registry"] },
