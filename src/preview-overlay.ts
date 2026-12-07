@@ -1,12 +1,11 @@
 /**
- * The preview feedback overlay (otto/mamoru-astro#66): one self-contained script, injected by
- * staging-preview.ts into HTML under /ops/preview, and served to the same gated session at
- * OVERLAY_PATH. Config (CSRF token, alias, sha, page path) rides on the script tag's data-cfg.
- * Everything it draws lives in one shadow root; with no mode active it attaches no page listeners.
- * No backticks and no template placeholders inside: it is a plain String.raw literal.
+ * The preview feedback overlay (otto/mamoru-astro#66): one self-contained script, injected inline by
+ * staging-preview.ts into the staged HTML served at /ops/preview-frame, which runs in a sandboxed iframe
+ * (opaque origin). It holds no secret: config (alias, sha, page path) rides on the script tag's data-cfg, and
+ * everything that needs the session (list, save, navigate) is a postMessage to the trusted shell
+ * (preview-shell.ts). Everything it draws lives in one shadow root; with no mode active it attaches no
+ * element-picking listeners. No backticks and no template placeholders inside: it is a plain String.raw literal.
  */
-
-export const OVERLAY_PATH = "/ops/feedback/overlay.js";
 
 export const OVERLAY_JS = String.raw`(function () {
   "use strict";
@@ -14,10 +13,17 @@ export const OVERLAY_JS = String.raw`(function () {
   if (!script || window.__mamoruFeedback) return;
   var cfg;
   try { cfg = JSON.parse(script.getAttribute("data-cfg") || ""); } catch (e) { return; }
-  if (!cfg || !cfg.csrf || !cfg.alias) return;
+  if (!cfg || !cfg.alias || !cfg.inner || window.parent === window) return;
   window.__mamoruFeedback = true;
 
-  var API = location.origin + "/ops/feedback";
+  // This document is sandboxed (opaque origin, no cookie, no token of any kind). Everything that needs the reviewer's
+  // session goes through the trusted shell around it by postMessage; the shell checks and relays.
+  var seq = 0;
+  var pending = {};
+  function send(msg) {
+    msg.mfb = 1;
+    parent.postMessage(msg, "*");
+  }
   var CATS = ["copy", "number", "design", "bug", "other"];
   var notes = [];
   var pinsOn = true;
@@ -301,30 +307,30 @@ export const OVERLAY_JS = String.raw`(function () {
       var body = ta.value.trim();
       if (!body) { sp.textContent = "Write a note first."; ta.focus(); return; }
       save.disabled = true; sp.textContent = "Saving...";
-      var p = new URLSearchParams();
-      p.set("csrf", cfg.csrf);
-      p.set("alias", cfg.alias);
-      p.set("sha", cfg.sha || "");
-      p.set("path", cfg.inner);
-      p.set("selector", cap.selector);
-      p.set("snippet", cap.snippet);
-      p.set("rect", JSON.stringify({ x: cap.rect.x, y: cap.rect.y, w: cap.rect.w, h: cap.rect.h, mode: cap.mode }));
-      p.set("viewport", JSON.stringify({ w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1, scrollY: window.pageYOffset }));
-      p.set("category", sel.value);
-      p.set("body", body);
-      fetch(API, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/x-www-form-urlencoded" }, body: p.toString() })
-        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j, status: r.status }; }); })
-        .then(function (res) {
-          if (!res.ok) {
-            save.disabled = false;
-            sp.textContent = res.status === 503 ? "Feedback storage is not ready." : res.status === 403 ? "Session expired. Reload." : "Not saved: check the note.";
-            return;
-          }
-          closePanels();
-          say("Saved.");
-          load();
-        })
-        .catch(function () { save.disabled = false; sp.textContent = "Network error. Try again."; });
+      var id = String(++seq);
+      pending[id] = function (res) {
+        if (!res.ok) {
+          save.disabled = false;
+          sp.textContent = res.status === 503 ? "Feedback storage is not ready." : res.status === 429 ? "Too many notes. Wait a few minutes." : res.status === 403 ? "Session expired. Reload." : "Not saved: check the note.";
+          return;
+        }
+        closePanels();
+        say("Saved.");
+        load();
+      };
+      send({
+        type: "create",
+        id: id,
+        note: {
+          path: cfg.inner,
+          selector: cap.selector,
+          snippet: cap.snippet,
+          rect: { x: cap.rect.x, y: cap.rect.y, w: cap.rect.w, h: cap.rect.h, mode: cap.mode },
+          viewport: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1, scrollY: window.pageYOffset },
+          category: sel.value,
+          body: body
+        }
+      });
     });
   }
 
@@ -394,17 +400,45 @@ export const OVERLAY_JS = String.raw`(function () {
     root.appendChild(l);
   }
 
-  function load() {
-    var q = "?alias=" + encodeURIComponent(cfg.alias) + "&path=" + encodeURIComponent(cfg.inner);
-    return fetch(API + q, { credentials: "same-origin", headers: { accept: "application/json" } })
-      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
-      .then(function (j) {
-        notes = (j && j.notes) || [];
-        bList.textContent = "Notes " + notes.length;
-        renderPins();
-      })
-      .catch(function (s) { if (s === 503) say("Feedback storage is not ready.", true); });
-  }
+  function load() { send({ type: "list", path: cfg.inner }); }
+
+  window.addEventListener("message", function (e) {
+    if (e.source !== parent) return;
+    var m = e.data;
+    if (!m || m.mfb !== 1) return;
+    if (m.type === "notes" && m.path === cfg.inner && Array.isArray(m.notes)) {
+      notes = m.notes;
+      bList.textContent = "Notes " + notes.length;
+      renderPins();
+    } else if (m.type === "saved" && pending[m.id]) {
+      var done = pending[m.id];
+      delete pending[m.id];
+      done(m);
+    } else if (m.type === "error" && m.status === 503) {
+      say("Feedback storage is not ready.", true);
+    }
+  });
+
+  // Links to the staged site go through the shell (it sets this frame's address); a frame cannot reach /ops itself.
+  document.addEventListener("click", function (e) {
+    if (e.defaultPrevented || mode || inOverlay(e) || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+    var raw = a.getAttribute("href") || "";
+    if (raw.charAt(0) === "#") {
+      e.preventDefault();
+      var t = raw.length > 1 ? document.getElementById(decodeURIComponent(raw.slice(1))) : document.body;
+      if (t) t.scrollIntoView();
+      return;
+    }
+    var u;
+    try { u = new URL(a.href); } catch (er) { return; }
+    var own;
+    try { own = new URL(document.baseURI).origin; } catch (er2) { return; }
+    if (u.origin !== own) return;
+    e.preventDefault();
+    send({ type: "navigate", path: u.pathname + u.search });
+  });
 
   bEl.addEventListener("click", function () { if (mode === "element") stopMode(); else startElement(); });
   bBox.addEventListener("click", function () { if (mode === "box") stopMode(); else startBox(); });
@@ -421,6 +455,7 @@ export const OVERLAY_JS = String.raw`(function () {
   window.addEventListener("load", function () { setTimeout(renderPins, 300); });
 
   document.documentElement.appendChild(host);
+  send({ type: "hello", sha: cfg.sha || "", deployedAt: cfg.deployedAt || "", path: cfg.inner });
   load();
 })();
 `;

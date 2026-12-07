@@ -10,6 +10,7 @@
 
 import type { D1Db, D1PreparedStatement } from "./d1-infra";
 import { pageHead, type SectionView } from "./ops";
+import { RESERVED_ALIASES, PREVIEW_ALIAS_RE } from "./staging-preview";
 import { esc } from "./text";
 
 export const FEEDBACK_CATEGORIES = ["copy", "number", "design", "bug", "other"] as const;
@@ -25,7 +26,9 @@ export const MAX_TICKET_REF = 120;
 /** Hard ceiling on rows returned by one read. */
 export const MAX_ROWS = 500;
 
-export const ALIAS_RE = /^[a-z0-9-]{1,40}$/;
+/** Per author, server side: a hostile staged page can only forge notes as the reviewer looking at it, and only this many. */
+export const RATE_MAX = 30;
+export const RATE_WINDOW_MS = 10 * 60 * 1000;
 const SHA_RE = /^[A-Za-z0-9._-]{0,40}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
@@ -77,8 +80,9 @@ export interface FeedbackRow {
 
 type WriteStatement = D1PreparedStatement & { run(): Promise<{ meta?: { changes?: number } } | unknown> };
 
+/** `staging` is the plain /ops/preview; any other alias must not be a reserved name. */
 export function validAlias(value: string): boolean {
-  return ALIAS_RE.test(value);
+  return PREVIEW_ALIAS_RE.test(value) && (value === "staging" || !RESERVED_ALIASES.has(value));
 }
 
 /** A page path inside the staged site: begins with one slash, no control characters, bounded. */
@@ -185,6 +189,20 @@ export async function insertFeedback(db: D1Db, author: string, input: FeedbackIn
   }
 }
 
+/** Notes by this author in the window; null when the table cannot be read. */
+export async function recentCount(db: D1Db, author: string, now = new Date()): Promise<number | null> {
+  try {
+    const since = new Date(now.getTime() - RATE_WINDOW_MS).toISOString();
+    const row = await db
+      .prepare("SELECT COUNT(*) AS n FROM preview_feedback WHERE author = ? AND created_at > ?")
+      .bind(author, since)
+      .first<{ n: number }>();
+    return typeof row?.n === "number" ? row.n : 0;
+  } catch {
+    return null;
+  }
+}
+
 export async function listFeedback(db: D1Db, filter?: { alias: string; path: string }): Promise<FeedbackRow[] | null> {
   try {
     const cols =
@@ -262,6 +280,9 @@ export async function handleCreate(db: D1Db | undefined, author: string, fields:
   if (!db) return UNAVAILABLE();
   const parsed = parseFeedback(fields);
   if (!parsed.ok) return json({ error: "FEEDBACK_INVALID", field: parsed.error }, 400);
+  const recent = await recentCount(db, author);
+  if (recent === null) return UNAVAILABLE();
+  if (recent >= RATE_MAX) return json({ error: "FEEDBACK_RATE" }, 429);
   const id = await insertFeedback(db, author, parsed.input);
   if (!id) return UNAVAILABLE();
   return json({ ok: true, id }, 201);

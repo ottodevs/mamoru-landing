@@ -36,26 +36,43 @@ Pushing `staging` deploys `--env staging` automatically; see
 
 ### Disposable previews and reviewer feedback (otto/mamoru-astro#66)
 
-A pull request branch gets its own preview without touching `staging`:
+A preview is two documents, both behind the Google gate:
+
+- `/ops/preview[/@<alias>]/<path>`: a trusted **shell** from this Worker. Banner, the session's CSRF token, every
+  `/ops/feedback` call, and an `<iframe>` pointing at the frame. It never runs staged code.
+- `/ops/preview-frame[/@<alias>]/<path>`: the staged HTML, proxied with `<base href>` and the feedback overlay inline,
+  under `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-modals` (no allow-same-origin, no
+  allow-top-navigation). The document has an opaque origin: it cannot read `/ops`, the shell, or the CSRF token, and the
+  `SameSite=Lax` session cookie is not sent for its requests. It holds only alias, sha and page path.
+
+The overlay (`src/preview-overlay.ts`) draws the picking, box, form and pins, and talks to the shell by `postMessage`
+only. The shell (`src/preview-shell.ts`) accepts a message only from its own iframe window, validates shape and bounds,
+takes the alias from its own URL, caps note creation (30 per 10 minutes, also enforced per author server side), and
+answers the frame with note data for that alias and page. Same-site links inside the frame go through the shell, which
+updates the frame and the address bar. Staged code can forge a note message: it can only create notes attributed to the
+reviewer looking at it, inside those caps.
+
+Upstream fetches use `redirect: "manual"`: a 3xx to the same origin becomes a frame path, anything else is a 502, so the
+secret header is never forwarded. Paths are normalised (one leading slash, no backslash) and joined to a fixed origin.
+
+**Aliases run on a separate Worker.** A branch's code can read every secret and binding of the Worker it runs on, so pull
+request branches never run on `mamoru-lol-staging`. `mamoru-lol-previews` (wrangler env `previews`) has no bindings, no
+cron, workers.dev only, and its own `PREVIEWS_PROXY_SECRET` (prod holds the same value next to `STAGING_PROXY_SECRET`).
+A leaked previews secret exposes only other preview builds, never staging or prod. Aliases are uploaded only by the
+coordinator:
 
 ```bash
-scripts/preview-alias.sh pr-66        # bun run build + wrangler versions upload --env staging --preview-alias pr-66 --var GIT_SHA:... --var DEPLOYED_AT:...
+scripts/preview-alias.sh pr-66   # bun run build + wrangler versions upload --env previews --preview-alias pr-66 --var GIT_SHA:... --var DEPLOYED_AT:...
 ```
 
-It is seen at `https://mamoru.lol/ops/preview/@pr-66/` (same Google gate). Prod proxies to
-`https://pr-66-mamoru-lol-staging.<account>.workers.dev`, derived from `STAGING_BASE_URL`, with the same
-`X-Mamoru-Staging-Secret`: an alias version is the same Worker, so its secrets, `DEPLOY_CHANNEL=staging` var and self-gate
-are the same. The alias is `[a-z0-9-]{1,40}` (Cloudflare also wants a leading letter). Plain `/ops/preview/...` keeps
-meaning the `staging` deployment (alias `staging`). The flags are `wrangler versions upload --preview-alias`
-and `--var`; `preview_urls` must stay on for the staging env.
+Seen at `https://mamoru.lol/ops/preview/@pr-66/`; prod fetches `https://pr-66-mamoru-lol-previews.<account>.workers.dev`
+(from `PREVIEWS_BASE_URL`). The alias is `[a-z0-9-]{1,40}` (Cloudflare also wants a leading letter); `staging`, `main`,
+`prod`, `previews` and `www` are reserved. Plain `/ops/preview/...` means the `staging` deployment.
 
-On every HTML page under `/ops/preview`, prod injects a small overlay (`src/preview-overlay.ts`, served to the same
-gated session at `/ops/feedback/overlay.js`): comment on an element or draw a box, pick a category, write a note. Notes
-are pinned for the next reader. They live in D1 `preview_feedback` (`migrations/XXXX_preview_feedback.sql`), the author
-is the session's address, and writes need the session CSRF token. Listing: `/ops/preview-feedback`. An agent turning
-notes into tickets reads `GET /ops/feedback/export.json` (gated), then marks each note with
-`POST /ops/feedback/<id>/status` (`open|resolved|ticketed`, optional `ticketRef`). Without the binding or the table the
-endpoints answer 503.
+Notes live in D1 `preview_feedback` (`migrations/XXXX_preview_feedback.sql`), the author is the session's address, and
+writes need the session CSRF token. Listing: `/ops/preview-feedback`. An agent turning notes into tickets reads
+`GET /ops/feedback/export.json` (gated), then marks each note with `POST /ops/feedback/<id>/status`
+(`open|resolved|ticketed`, optional `ticketRef`). Without the binding or the table the endpoints answer 503.
 
 ## Run it
 
@@ -85,8 +102,8 @@ bun run build && bunx wrangler dev
 | `src/worker.ts` | Assets, `POST /api/notify`, and the private panel at `/ops` |
 | `src/ops-infra.ts`, `src/infra-snapshot.ts` | `/ops/money/funding` (was `/ops/infra`): relayer status, Funding per chain, cost per new account; the Ethereum holdings per account are in `src/ops-outside.ts`, shown on `/ops/accounts` (same Google allowlist as `/ops`). Nav (otto/mamoru-astro#35): Pulse, Yield, Accounts, Engine (`/ops/engine`, `/settings`, `/functions`), Money (`/ops/money`, `/funding`); the old `/ops/settings`, `/functions`, `/costs`, `/infra` redirect (301) |
 | `src/worker.ts` | Assets, `POST /api/notify`, and the private list at `/ops` |
-| `src/staging-preview.ts` | `/ops/preview` proxy (and `/ops/preview/@<alias>`) + the staging Worker's own self-gate |
-| `src/preview-feedback.ts`, `src/preview-overlay.ts` | Reviewer feedback on previews: API, storage, `/ops/preview-feedback`, the injected overlay |
+| `src/staging-preview.ts` | `/ops/preview` shell, `/ops/preview-frame` proxy (and `/@<alias>`) + the staging/previews Workers' self-gate |
+| `src/preview-feedback.ts`, `src/preview-shell.ts`, `src/preview-overlay.ts` | Reviewer feedback on previews: API, storage, `/ops/preview-feedback`, the injected overlay |
 
 `POST /api/notify` writes the address into KV `WAITLIST` or it does not say it saved. The list is not a marketing tool. `/ops` is the private panel (secret `LIST_GATE`, not in git). The welcome note sends only when the `EMAIL` binding can send from `notify@mamoru.lol`, and only once. `/ops/infra` reads Base over public RPCs (optional secret `BASE_RPC_URL` tried first), and the same account addresses on Ethereum Mainnet through Multicall3 (optional secret `ETHEREUM_RPC_URLS`, comma separated, tried before the public RPCs) for the separate "Outside Base" figure and the read-only D1 binding `MAMORU_DB` (owned by `ottodevs/mamoru`). Nothing secret lives in this repo.
 
