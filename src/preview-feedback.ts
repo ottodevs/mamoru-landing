@@ -159,13 +159,21 @@ export function parseFeedback(f: Record<string, string>): Parsed {
 
 // ---- store ----
 
-export async function insertFeedback(db: D1Db, author: string, input: FeedbackInput, now = new Date()): Promise<string | null> {
+export type InsertResult = { id: string } | "rate" | null;
+
+/**
+ * One statement: the row goes in only while the author has fewer than RATE_MAX notes in the window, so two
+ * concurrent creates at the limit cannot both pass (a separate count-then-insert could). `meta.changes` of 0 is the cap;
+ * a result with no change count at all is treated as a failure, never as success.
+ */
+export async function insertFeedback(db: D1Db, author: string, input: FeedbackInput, now = new Date()): Promise<InsertResult> {
   const id = crypto.randomUUID();
   const at = now.toISOString();
+  const since = new Date(now.getTime() - RATE_WINDOW_MS).toISOString();
   try {
     const stmt = db
       .prepare(
-        "INSERT INTO preview_feedback (id, created_at, author, alias, sha, path, selector, snippet, rect_json, viewport_json, category, body, status, ticket_ref, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', '', ?)",
+        "INSERT INTO preview_feedback (id, created_at, author, alias, sha, path, selector, snippet, rect_json, viewport_json, category, body, status, ticket_ref, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', '', ? WHERE (SELECT COUNT(*) FROM preview_feedback WHERE author = ? AND created_at > ?) < ?",
       )
       .bind(
         id,
@@ -181,23 +189,14 @@ export async function insertFeedback(db: D1Db, author: string, input: FeedbackIn
         input.category,
         input.body,
         at,
+        author,
+        since,
+        RATE_MAX,
       ) as WriteStatement;
-    await stmt.run();
-    return id;
-  } catch {
-    return null;
-  }
-}
-
-/** Notes by this author in the window; null when the table cannot be read. */
-export async function recentCount(db: D1Db, author: string, now = new Date()): Promise<number | null> {
-  try {
-    const since = new Date(now.getTime() - RATE_WINDOW_MS).toISOString();
-    const row = await db
-      .prepare("SELECT COUNT(*) AS n FROM preview_feedback WHERE author = ? AND created_at > ?")
-      .bind(author, since)
-      .first<{ n: number }>();
-    return typeof row?.n === "number" ? row.n : 0;
+    const res = (await stmt.run()) as { meta?: { changes?: number } } | undefined;
+    const changes = res?.meta?.changes;
+    if (typeof changes !== "number") return null;
+    return changes > 0 ? { id } : "rate";
   } catch {
     return null;
   }
@@ -280,12 +279,10 @@ export async function handleCreate(db: D1Db | undefined, author: string, fields:
   if (!db) return UNAVAILABLE();
   const parsed = parseFeedback(fields);
   if (!parsed.ok) return json({ error: "FEEDBACK_INVALID", field: parsed.error }, 400);
-  const recent = await recentCount(db, author);
-  if (recent === null) return UNAVAILABLE();
-  if (recent >= RATE_MAX) return json({ error: "FEEDBACK_RATE" }, 429);
-  const id = await insertFeedback(db, author, parsed.input);
-  if (!id) return UNAVAILABLE();
-  return json({ ok: true, id }, 201);
+  const res = await insertFeedback(db, author, parsed.input);
+  if (res === "rate") return json({ error: "FEEDBACK_RATE" }, 429);
+  if (!res) return UNAVAILABLE();
+  return json({ ok: true, id: res.id }, 201);
 }
 
 export async function handleList(db: D1Db | undefined, alias: string, path: string): Promise<Response> {

@@ -1,34 +1,76 @@
 #!/usr/bin/env bash
-# Upload a pull request branch as a disposable preview alias of the SEPARATE previews Worker
-# `mamoru-lol-previews` (wrangler env `previews`; otto/mamoru-astro#66). Coordinator only. It never
-# touches `staging` or its secret: the previews Worker has no bindings and its own secret, because a
-# branch's code can read whatever its Worker holds. `wrangler versions upload` creates a version, it
-# never deploys one.
-# Look at it behind the Google gate at https://mamoru.lol/ops/preview/@<alias>/
+# Upload a pull request branch as a preview alias of the SEPARATE previews Worker `mamoru-lol-previews`
+# (wrangler env `previews`; otto/mamoru-astro#66). Coordinator only.
 #
-#   scripts/preview-alias.sh <alias> [<sha>]
+#   scripts/preview-alias.sh <alias> <branch-or-ref> [--dry-run]
 #
-# Run from a checkout of the branch, after `bun install`. Needs a Cloudflare login
-# (CLOUDFLARE_API_TOKEN or `wrangler login`) allowed to upload versions.
-# The alias is 1-40 chars of [a-z0-9-] and starts with a letter (Cloudflare's rule); staging, main,
-# prod, previews and www are reserved.
+# The Worker code and wrangler config are always the ones on origin/main of THIS checkout: the branch contributes only
+# its built static assets. Why: branch code runs with whatever its Worker holds and, in a build, with whatever its
+# environment holds. So:
+#   (a) the branch is checked out into a temp worktree and built with an EMPTY environment (env -i: no CLOUDFLARE_*,
+#       no tokens, HOME is a temp dir), dependencies installed with --ignore-scripts;
+#   (b) the upload runs from this checkout, which must be clean and at origin/main, with
+#       `wrangler versions upload --env previews --assets <tmp>/dist`: the branch's wrangler.toml and src/ are never read.
+# The temp worktree is removed by path afterwards (by path, never a blanket prune).
+# This protects the credentials and the Worker, not the machine: a build is still arbitrary code running as you.
+# Do it where nothing else of value is readable, or in a sandbox.
+#
+# The alias is 1-40 chars of [a-z0-9-] and starts with a letter (Cloudflare's rule); staging, main, prod, previews
+# and www are reserved. Seen at https://mamoru.lol/ops/preview/@<alias>/ behind the Google gate.
 set -euo pipefail
 
+usage() { echo "usage: $0 <alias> <branch-or-ref> [--dry-run]" >&2; exit 2; }
+
 alias_name="${1:-}"
-sha="${2:-$(git rev-parse --short=12 HEAD)}"
+ref="${2:-}"
+dry=0
+[ "${3:-}" = "--dry-run" ] && dry=1
+[ -n "$alias_name" ] && [ -n "$ref" ] || usage
 if ! [[ "$alias_name" =~ ^[a-z][a-z0-9-]{0,39}$ ]]; then
-  echo "usage: $0 <alias> [<sha>]  (alias: ^[a-z][a-z0-9-]{0,39}\$)" >&2
+  echo "bad alias (^[a-z][a-z0-9-]{0,39}\$)" >&2
   exit 2
 fi
 case "$alias_name" in staging|main|prod|previews|www) echo "reserved alias" >&2; exit 2 ;; esac
-if ! [[ "$sha" =~ ^[A-Za-z0-9._-]{1,40}$ ]]; then
-  echo "bad sha" >&2
-  exit 2
+
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -n "$(git -C "$repo" status --porcelain)" ]; then
+  echo "refusing: $repo has uncommitted changes (the upload must be exactly origin/main)" >&2
+  exit 3
+fi
+git -C "$repo" fetch -q origin main
+if [ "$(git -C "$repo" rev-parse HEAD)" != "$(git -C "$repo" rev-parse origin/main)" ]; then
+  echo "refusing: $repo is not at origin/main" >&2
+  exit 3
+fi
+branch_sha="$(git -C "$repo" rev-parse --verify --short=12 "$ref^{commit}")" || { echo "unknown ref: $ref" >&2; exit 2; }
+
+if [ "$dry" = 1 ]; then
+  echo "dry run: would build $ref ($branch_sha) with an empty environment and upload its dist as alias $alias_name from origin/main"
+  exit 0
 fi
 
-bun run build
+tmp="$(mktemp -d)"
+wt="$tmp/branch"
+cleanup() {
+  git -C "$repo" worktree unlock "$wt" 2>/dev/null || true
+  git -C "$repo" worktree remove --force "$wt" 2>/dev/null || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+git -C "$repo" worktree add --detach --lock --reason "preview-alias $alias_name" "$wt" "$ref"
+mkdir "$tmp/home"
+(
+  cd "$wt"
+  env -i HOME="$tmp/home" PATH="$PATH" bun install --frozen-lockfile --ignore-scripts
+  env -i HOME="$tmp/home" PATH="$PATH" bun run build
+)
+[ -d "$wt/dist" ] || { echo "the branch build produced no dist/" >&2; exit 1; }
+
+cd "$repo"
 bunx wrangler versions upload --env previews \
+  --assets "$wt/dist" \
   --preview-alias "$alias_name" \
-  --var "GIT_SHA:$sha" \
+  --var "GIT_SHA:$branch_sha" \
   --var "DEPLOYED_AT:$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  --message "preview $alias_name $sha"
+  --message "preview $alias_name $branch_sha"

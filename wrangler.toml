@@ -86,6 +86,8 @@ service = "mamoru-lol-staging"
 [env.staging]
 name = "mamoru-lol-staging"
 workers_dev = true
+# Explicitly off: pull request aliases live on mamoru-lol-previews, never here (otto/mamoru-astro#66).
+preview_urls = false
 routes = []
 # Deliberately empty: no service bindings, no KV. See note above.
 services = []
