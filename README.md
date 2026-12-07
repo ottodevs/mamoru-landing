@@ -83,9 +83,9 @@ prune). A build is still arbitrary code running as you: run it where nothing els
 Seen at `https://mamoru.lol/ops/preview/@pr-66/`; prod fetches `https://pr-66-mamoru-lol-previews.<account>.workers.dev`
 (from `PREVIEWS_BASE_URL`). The alias is `[a-z0-9-]{1,40}` (Cloudflare also wants a leading letter); `staging`, `main`,
 `prod`, `previews` and `www` are reserved. Plain `/ops/preview/...` means the `staging` deployment. The staging env has
-`preview_urls = false`. **Deploy note:** an earlier revision of this branch told people to upload aliases to staging. Run
-`wrangler versions list --env staging`, and if any version came from a pull request branch, rotate `STAGING_PROXY_SECRET`
-(on staging and prod).
+`preview_urls = false`. **Deploy note:** an earlier revision of this branch told people to upload aliases to staging, and
+`wrangler versions list` only shows the latest versions, so it cannot prove none did. Rotate `STAGING_PROXY_SECRET`
+(same new value on staging and prod) when this ships, unconditionally.
 
 Notes live in D1 `preview_feedback` (`migrations/XXXX_preview_feedback.sql`), the author is the session's address, and
 writes need the session CSRF token. Listing: `/ops/preview-feedback`. An agent turning notes into tickets reads

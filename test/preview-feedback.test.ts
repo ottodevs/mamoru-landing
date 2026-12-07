@@ -568,7 +568,7 @@ describe("shell iframe hardening", () => {
   test("navigate only loads same-origin paths under the frame prefix", async () => {
     const { SHELL_JS } = await import("../src/preview-shell");
     expect(SHELL_JS).toContain('target.pathname.indexOf(cfg.framePrefix + "/") !== 0');
-    expect(SHELL_JS).toContain("/%2e/i.test(m.path)");
+    expect(SHELL_JS).toContain("/%2e/i.test(m.path.split(/[?#]/)[0])");
   });
 });
 
@@ -731,7 +731,9 @@ describe("round 2 hardening", () => {
   });
   test("the script builds the branch with an empty environment and uploads from main with --assets", async () => {
     const src = await Bun.file("scripts/preview-alias.sh").text();
-    expect(src).toContain('env -i HOME="$tmp/home" PATH="$PATH" bun run build');
+    expect(src).toContain('env -i HOME="$tmp/home" PATH="$PATH" bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home --tmpfs /root');
+    expect(src).toContain("jail bun run build");
+    expect(src).toContain("changed during the branch build");
     expect(src).toContain("--ignore-scripts");
     expect(src).toContain("--assets \"$wt/dist\"");
     expect(src).toContain("--env previews");
