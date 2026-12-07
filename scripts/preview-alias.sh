@@ -19,12 +19,14 @@
 # and www are reserved. Seen at https://mamoru.lol/ops/preview/@<alias>/ behind the Google gate.
 set -euo pipefail
 
-usage() { echo "usage: $0 <alias> <branch-or-ref> [--dry-run]" >&2; exit 2; }
+usage() { echo "usage: $0 <alias> <branch-or-ref> [--dry-run|--build-only]" >&2; exit 2; }
 
 alias_name="${1:-}"
 ref="${2:-}"
 dry=0
 [ "${3:-}" = "--dry-run" ] && dry=1
+build_only=0
+[ "${3:-}" = "--build-only" ] && build_only=1
 [ -n "$alias_name" ] && [ -n "$ref" ] || usage
 if ! [[ "$alias_name" =~ ^[a-z][a-z0-9-]{0,39}$ ]]; then
   echo "bad alias (^[a-z][a-z0-9-]{0,39}\$)" >&2
@@ -55,17 +57,25 @@ cleanup() {
   git -C "$repo" worktree unlock "$wt" 2>/dev/null || true
   git -C "$repo" worktree remove --force "$wt" 2>/dev/null || true
   rm -rf "$tmp"
+  if [ -n "${out:-}" ] && [ "$build_only" = 0 ]; then rm -rf "$out"; fi
 }
 trap cleanup EXIT
 
 git -C "$repo" worktree add --detach --lock --reason "preview-alias $alias_name" "$wt" "$ref"
 mkdir "$tmp/home"
+# Package-manager config in the branch could run code during install (Bun's install scanner runs even with
+# --ignore-scripts) while the network is up: a branch carrying any of it does not get an alias preview.
+for f in bunfig.toml .npmrc .yarnrc .yarnrc.yml .pnpmfile.cjs; do
+  [ -e "$wt/$f" ] && { echo "refusing: the branch has $f; package-manager config is not allowed in alias builds" >&2; exit 7; }
+done
 # The branch build runs in a bubblewrap jail built from an ALLOWLIST, not a mask: only the Nix store, /etc, /bin, /usr,
 # the system profile and the temp dir exist inside. No /home, /root, /run (no secrets, no Docker or agent sockets),
 # /var or /tmp of the host. Empty environment. `bun install` gets network but runs no package scripts
 # (--ignore-scripts), so no branch code runs while the network is up; `bun run build` (branch code) has NO network.
 command -v bwrap >/dev/null || { echo "refusing: bwrap (bubblewrap) is required to jail the branch build" >&2; exit 4; }
 bwrap_bin="$(command -v bwrap)"
+sdrun_bin="$(command -v systemd-run)" || { echo "refusing: systemd-run is required to cap the build" >&2; exit 4; }
+timeout_bin="$(command -v timeout)"
 bun_bin="$(readlink -f "$(command -v bun)")"
 case "$bun_bin" in /nix/store/*) ;; *) echo "refusing: bun must come from /nix/store to be visible in the jail ($bun_bin)" >&2; exit 4 ;; esac
 sys_profile="$(readlink -f /run/current-system 2>/dev/null || true)"
@@ -73,11 +83,15 @@ jail_path="$(dirname "$bun_bin"):/run/current-system/sw/bin:/bin:/usr/bin"
 jail() {
   local net="$1"; shift
   local args=(--ro-bind /nix/store /nix/store --ro-bind /etc /etc --ro-bind /bin /bin --ro-bind /usr /usr
-    --dev /dev --proc /proc --tmpfs /tmp --bind "$tmp" "$tmp"
+    --dev /dev --proc /proc --tmpfs /tmp --bind "$wt" "$wt" --bind "$tmp/home" "$tmp/home"
     --unshare-all --die-with-parent --new-session --chdir "$wt")
   [ -n "$sys_profile" ] && args+=(--dir /run --symlink "$sys_profile" /run/current-system)
   [ "$net" = net ] && args+=(--share-net)
-  env -i HOME="$tmp/home" PATH="$jail_path" "$bwrap_bin" "${args[@]}" "$@"
+  # Only the worktree and the temp HOME are writable, and both are mount points the build cannot swap for a symlink.
+  # Memory, task and time caps keep a runaway or hostile build away from everything else on the host.
+  env -i HOME="$tmp/home" PATH="$jail_path" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
+    "$sdrun_bin" --user --scope --quiet -p MemoryMax=4G -p TasksMax=1024 -p CPUQuota=200% -- \
+    "$timeout_bin" 15m "$bwrap_bin" "${args[@]}" "$@"
 }
 jail net bun install --frozen-lockfile --ignore-scripts
 jail nonet bun run build
@@ -86,16 +100,23 @@ if [ -n "$(git -C "$repo" status --porcelain --ignored=no)" ] || [ "$(git -C "$r
   echo "refusing: $repo changed during the branch build" >&2
   exit 5
 fi
-[ -d "$wt/dist" ] || { echo "the branch build produced no dist/" >&2; exit 1; }
-# Wrangler reads assets outside the jail: a symlink in dist could point it at a host file. No links, no specials.
+# Wrangler reads assets outside the jail: dist must be a real directory inside the worktree, with no links or
+# specials, and it is copied to a directory the build never saw before upload.
+if [ -L "$wt" ] || [ -L "$wt/dist" ] || [ ! -d "$wt/dist" ] || [ "$(readlink -f "$wt/dist")" != "$(readlink -f "$wt")/dist" ]; then
+  echo "refusing: the branch build produced no real dist/ inside its worktree" >&2
+  exit 6
+fi
 if [ -n "$(find "$wt/dist" ! -type f ! -type d -print -quit)" ]; then
   echo "refusing: dist/ contains symlinks or special files" >&2
   exit 6
 fi
+out="$(mktemp -d)"
+cp -R --no-dereference "$wt/dist/." "$out/"
+if [ "$build_only" = 1 ]; then echo "build only: assets in $out (not uploaded)"; exit 0; fi
 
 cd "$repo"
 bunx wrangler versions upload --env previews \
-  --assets "$wt/dist" \
+  --assets "$out" \
   --preview-alias "$alias_name" \
   --var "GIT_SHA:$branch_sha" \
   --var "DEPLOYED_AT:$(date -u +%Y-%m-%dT%H:%M:%SZ)" \

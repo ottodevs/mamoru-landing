@@ -735,6 +735,10 @@ describe("round 2 hardening", () => {
     expect(src).toContain('jail nonet bun run build');
     expect(src).toContain('jail net bun install --frozen-lockfile --ignore-scripts');
     expect(src).toContain('dist/ contains symlinks');
+    expect(src).toContain('--bind "$wt" "$wt" --bind "$tmp/home" "$tmp/home"');
+    expect(src).toContain('-p MemoryMax=4G -p TasksMax=1024');
+    expect(src).toContain('package-manager config is not allowed');
+    expect(src).toContain('--assets "$out"');
         expect(src).toContain("changed during the branch build");
     expect(src).toContain("--ignore-scripts");
     expect(src).toContain("--assets \"$wt/dist\"");
