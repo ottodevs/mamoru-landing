@@ -739,9 +739,9 @@ describe("round 2 hardening", () => {
     expect(src).toContain('-p MemoryMax=4G -p TasksMax=1024');
     expect(src).toContain('package-manager config is not allowed');
     expect(src).toContain('--assets "$out"');
-        expect(src).toContain("changed during the branch build");
+    expect(src).toContain("changed during the branch build");
     expect(src).toContain("--ignore-scripts");
-    expect(src).toContain("--assets \"$wt/dist\"");
+    expect(src).not.toContain("--assets \"$wt/dist\"");
     expect(src).toContain("--env previews");
     expect(src).not.toContain("worktree prune");
     expect(await Bun.file("wrangler.toml").text()).toMatch(/\[env\.staging\][\s\S]*?preview_urls = false/);
