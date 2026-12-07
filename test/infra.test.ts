@@ -744,6 +744,7 @@ describe("worker.ts auth gate for /ops/infra", () => {
     return {
       ASSETS: { fetch: async () => new Response("not found", { status: 404 }) } as unknown as Fetcher,
       GOOGLE_CLIENT_ID: "id",
+      OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
       GOOGLE_CLIENT_SECRET: "secret",
       OPS_SESSION_SECRET: "k1",
     };

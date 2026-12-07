@@ -13,6 +13,7 @@ function opsEnv(db: ReturnType<typeof labDb>): Env {
   return {
     ASSETS: { fetch: async () => new Response("not found", { status: 404 }) } as unknown as Fetcher,
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     MAMORU_DB: db,
@@ -20,7 +21,7 @@ function opsEnv(db: ReturnType<typeof labDb>): Env {
   };
 }
 
-async function sessionCookie(email = "ottodevs@gmail.com"): Promise<{ cookie: string; csrf: string }> {
+async function sessionCookie(email = "ops.one@gmail.com"): Promise<{ cookie: string; csrf: string }> {
   const token = await sealSession("k1", email);
   const session = await openSession("k1", `mamoru_list=${token}`);
   return { cookie: `mamoru_list=${token}`, csrf: session!.csrf };
@@ -195,7 +196,7 @@ describe("POST /ops/lab/api/jobs: dedupe by spec_key (B-04, LAB-AL-09)", () => {
     for (let i = 0; i < MAX_JOBS_PER_DAY; i++) {
       await insertJob(db, {
         id: `cap-${i}`,
-        requester: "ottodevs@gmail.com",
+        requester: "ops.one@gmail.com",
         spec: { windowId: "feb2025", base: "live", widthTicks: 2000, deposit: 1000 },
         specKey: "unused-key",
         status: "done",
@@ -344,7 +345,7 @@ describe("POST /ops/lab/api/jobs: limits (B-04)", () => {
     for (let i = 0; i < MAX_JOBS_PER_DAY; i++) {
       await insertJob(db, {
         id: `day-${i}`,
-        requester: "ottodevs@gmail.com",
+        requester: "ops.one@gmail.com",
         spec: { windowId: "feb2025", base: "live", widthTicks: 2000, deposit: 1000 },
         specKey: "unused-key",
         status: "done",
@@ -352,7 +353,7 @@ describe("POST /ops/lab/api/jobs: limits (B-04)", () => {
         now,
       });
     }
-    expect(await countJobsToday(db, "ottodevs@gmail.com", new Date(Date.now() - 86400000).toISOString())).toBe(MAX_JOBS_PER_DAY);
+    expect(await countJobsToday(db, "ops.one@gmail.com", new Date(Date.now() - 86400000).toISOString())).toBe(MAX_JOBS_PER_DAY);
     const res = await postJob(env, cookie, csrf, { windowId: "feb2025", base: "live", widthTicks: "4000", deposit: "1000" });
     expect(res.status).toBe(429);
     const body = (await res.json()) as { error: string };
@@ -367,7 +368,7 @@ describe("POST /ops/lab/api/jobs: limits (B-04)", () => {
     for (let i = 0; i < MAX_QUEUED_JOBS; i++) {
       await insertJob(db, {
         id: `q-${i}`,
-        requester: "ottodevs@gmail.com",
+        requester: "ops.one@gmail.com",
         spec: { windowId: "feb2025", base: "live", widthTicks: 2000, deposit: 1000 },
         specKey: `q-${i}-key`,
         status: "queued",
@@ -395,7 +396,7 @@ describe("GET /ops/lab/api/jobs/:id and /api/run/:hash", () => {
     const { cookie } = await sessionCookie();
     await insertJob(db, {
       id: "job-x",
-      requester: "ottodevs@gmail.com",
+      requester: "ops.one@gmail.com",
       spec: { windowId: "feb2025", base: "live", widthTicks: 2000, deposit: 1000 },
       specKey: "feb2025|live|2000|1000",
       status: "queued",
@@ -486,7 +487,7 @@ describe("POST /ops/lab/api/ask: contract", () => {
     expect(body.job.question).toContain("1.000 USDC");
 
     const thread = await threadById(db, body.threadId);
-    expect(thread?.owner).toBe("ottodevs@gmail.com");
+    expect(thread?.owner).toBe("ops.one@gmail.com");
     expect(thread?.title).toBe("¿Qué habría pasado con 1.000 USDC en la caída de febrero 2025?".slice(0, 60));
 
     const job = await jobById(db, body.job.id);
@@ -545,7 +546,7 @@ describe("POST /ops/lab/api/ask: daily/queued limits are shared with the bench (
     for (let i = 0; i < MAX_JOBS_PER_DAY; i++) {
       await insertJob(db, {
         id: `bench-${i}`,
-        requester: "ottodevs@gmail.com",
+        requester: "ops.one@gmail.com",
         spec: { windowId: "feb2025", base: "live", widthTicks: 2000, deposit: 1000 },
         specKey: `k-${i}`,
         status: "done",
@@ -570,7 +571,7 @@ describe("POST /ops/lab/api/ask: daily/queued limits are shared with the bench (
     for (let i = 0; i < MAX_QUEUED_JOBS; i++) {
       await insertJob(db, {
         id: `queued-bench-${i}`,
-        requester: "ottodevs@gmail.com",
+        requester: "ops.one@gmail.com",
         spec: { windowId: "feb2025", base: "live", widthTicks: 2000, deposit: 1000 },
         specKey: `qk-${i}`,
         status: "queued",
@@ -590,8 +591,8 @@ describe("GET /ops/lab/api/threads(/:id): ownership and run resolution", () => {
     const db = labDb();
     const env = opsEnv(db);
     const { cookie } = await sessionCookie();
-    await insertThread(db, { id: "mine-old", owner: "ottodevs@gmail.com", title: "vieja", now: "2026-01-01T00:00:00.000Z" });
-    await insertThread(db, { id: "mine-new", owner: "ottodevs@gmail.com", title: "nueva", now: "2026-02-01T00:00:00.000Z" });
+    await insertThread(db, { id: "mine-old", owner: "ops.one@gmail.com", title: "vieja", now: "2026-01-01T00:00:00.000Z" });
+    await insertThread(db, { id: "mine-new", owner: "ops.one@gmail.com", title: "nueva", now: "2026-02-01T00:00:00.000Z" });
     await insertThread(db, { id: "not-mine", owner: "other@example.com", title: "ajena", now: "2026-03-01T00:00:00.000Z" });
     const res = await worker.fetch(new Request("https://mamoru.lol/ops/lab/api/threads", { headers: { cookie } }), env);
     const body = (await res.json()) as { threads: { id: string }[] };
@@ -611,8 +612,8 @@ describe("GET /ops/lab/api/threads(/:id): ownership and run resolution", () => {
     const db = labDb();
     const env = opsEnv(db);
     const now = new Date().toISOString();
-    await insertThread(db, { id: "t-runs", owner: "ottodevs@gmail.com", title: "t", now });
-    await insertAgentJob(db, { id: "j-runs", requester: "ottodevs@gmail.com", threadId: "t-runs", question: "q", status: "done", now });
+    await insertThread(db, { id: "t-runs", owner: "ops.one@gmail.com", title: "t", now });
+    await insertAgentJob(db, { id: "j-runs", requester: "ops.one@gmail.com", threadId: "t-runs", question: "q", status: "done", now });
     const answer = {
       blocks: [
         { type: "verdict", runId: "hash-feb-live-2000-1000", against: "hold" },
@@ -636,8 +637,8 @@ describe("GET /ops/lab/api/threads(/:id): ownership and run resolution", () => {
     const db = labDb();
     const env = opsEnv(db);
     const now = new Date().toISOString();
-    await insertThread(db, { id: "t-cost", owner: "ottodevs@gmail.com", title: "t", now });
-    await insertAgentJob(db, { id: "j-cost", requester: "ottodevs@gmail.com", threadId: "t-cost", question: "q", status: "done", now });
+    await insertThread(db, { id: "t-cost", owner: "ops.one@gmail.com", title: "t", now });
+    await insertAgentJob(db, { id: "j-cost", requester: "ops.one@gmail.com", threadId: "t-cost", question: "q", status: "done", now });
     const cost = { modelCalls: [{ model: "qwen3", promptTokens: 1000, completionTokens: 200 }], toolRounds: 1, runs: [], sweepCpuMs: 0, wallMs: 500, repairUsed: false, verifierOutcome: "ok" };
     await db.prepare("UPDATE lab_jobs SET answer_json = ?, cost_json = ? WHERE id = ?").bind(JSON.stringify({ blocks: [] }), JSON.stringify(cost), "j-cost").run();
 
@@ -658,8 +659,8 @@ describe("GET /ops/lab/api/threads(/:id): ownership and run resolution", () => {
     const db = labDb();
     const env = opsEnv(db);
     const now = new Date().toISOString();
-    await insertThread(db, { id: "t-unrec", owner: "ottodevs@gmail.com", title: "t", now });
-    await insertAgentJob(db, { id: "j-unrec", requester: "ottodevs@gmail.com", threadId: "t-unrec", question: "q", status: "done", now });
+    await insertThread(db, { id: "t-unrec", owner: "ops.one@gmail.com", title: "t", now });
+    await insertAgentJob(db, { id: "j-unrec", requester: "ops.one@gmail.com", threadId: "t-unrec", question: "q", status: "done", now });
     const answer = {
       blocks: [
         { type: "claim", metric: "fees", runId: "hash-feb-live-2000-1000", value: 1 },
@@ -680,8 +681,8 @@ describe("GET /ops/lab/api/threads(/:id): ownership and run resolution", () => {
   test("AL-40: shadow prices are those in force at the job's created_at, not now", async () => {
     const db = labDb();
     const env = opsEnv(db);
-    await insertThread(db, { id: "t-asof", owner: "ottodevs@gmail.com", title: "t", now: "2026-01-01T00:00:00.000Z" });
-    await insertAgentJob(db, { id: "j-asof", requester: "ottodevs@gmail.com", threadId: "t-asof", question: "q", status: "done", now: "2026-01-15T00:00:00.000Z" });
+    await insertThread(db, { id: "t-asof", owner: "ops.one@gmail.com", title: "t", now: "2026-01-01T00:00:00.000Z" });
+    await insertAgentJob(db, { id: "j-asof", requester: "ops.one@gmail.com", threadId: "t-asof", question: "q", status: "done", now: "2026-01-15T00:00:00.000Z" });
     const cost = { modelCalls: [{ model: "qwen3", promptTokens: 1_000_000, completionTokens: 0 }], toolRounds: 1, runs: [], sweepCpuMs: 0, wallMs: 5, repairUsed: false, verifierOutcome: "ok" };
     await db.prepare("UPDATE lab_jobs SET answer_json = ?, cost_json = ? WHERE id = ?").bind(JSON.stringify({ blocks: [] }), JSON.stringify(cost), "j-asof").run();
     for (const [usd, from] of [[1, "2026-01-01T00:00:00.000Z"], [100, "2026-02-01T00:00:00.000Z"]] as const) {
@@ -696,8 +697,8 @@ describe("GET /ops/lab/api/threads(/:id): ownership and run resolution", () => {
     const db = labDb();
     const env = opsEnv(db);
     const now = new Date().toISOString();
-    await insertThread(db, { id: "t-mal", owner: "ottodevs@gmail.com", title: "t", now });
-    await insertAgentJob(db, { id: "j-mal", requester: "ottodevs@gmail.com", threadId: "t-mal", question: "q", status: "done", now });
+    await insertThread(db, { id: "t-mal", owner: "ops.one@gmail.com", title: "t", now });
+    await insertAgentJob(db, { id: "j-mal", requester: "ops.one@gmail.com", threadId: "t-mal", question: "q", status: "done", now });
     const answer = { blocks: [{ type: "claim", metric: "fees", value: 9 }, { type: "chart", kind: "price" }, { type: "verdict", runId: "hash-feb-live-2000-1000", against: 3 }, { type: "text", md: "prosa" }] };
     await db.prepare("UPDATE lab_jobs SET answer_json = ? WHERE id = ?").bind(JSON.stringify(answer), "j-mal").run();
     await db.prepare("INSERT INTO lab_job_runs (job_id, result_hash) VALUES (?, ?)").bind("j-mal", "hash-feb-live-2000-1000").run();
@@ -711,10 +712,10 @@ describe("GET /ops/lab/api/threads(/:id): ownership and run resolution", () => {
   test("a transcript is capped at the latest 50 turns, oldest first, with truncated: true", async () => {
     const db = labDb();
     const env = opsEnv(db);
-    await insertThread(db, { id: "t-long", owner: "ottodevs@gmail.com", title: "t", now: "2026-01-01T00:00:00.000Z" });
+    await insertThread(db, { id: "t-long", owner: "ops.one@gmail.com", title: "t", now: "2026-01-01T00:00:00.000Z" });
     for (let i = 0; i < 55; i++) {
       const at = new Date(Date.UTC(2026, 0, 2, 0, i)).toISOString();
-      await insertAgentJob(db, { id: `j-long-${String(i).padStart(2, "0")}`, requester: "ottodevs@gmail.com", threadId: "t-long", question: `q${i}`, status: "done", now: at });
+      await insertAgentJob(db, { id: `j-long-${String(i).padStart(2, "0")}`, requester: "ops.one@gmail.com", threadId: "t-long", question: `q${i}`, status: "done", now: at });
     }
     const { cookie } = await sessionCookie();
     const res = await worker.fetch(new Request("https://mamoru.lol/ops/lab/api/threads/t-long", { headers: { cookie } }), env);

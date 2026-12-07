@@ -93,6 +93,7 @@ function baseEnv(over: Partial<Env> = {}): Env {
   return {
     ASSETS: assetsWithOpenPage(),
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     EXP_VISITOR_SECRET: SECRET,
@@ -455,7 +456,7 @@ describe("QA override (?exp=<id>:<variant>)", () => {
 
   test("a valid ops session forces the requested variant, on the public '/' route itself", async () => {
     await withHeroRunning({}, async () => {
-      const cookie = `mamoru_list=${await sealSession("k1", "ottodevs@gmail.com")}`;
+      const cookie = `mamoru_list=${await sealSession("k1", "ops.one@gmail.com")}`;
       const res = await worker.fetch(get("/?exp=hero_cta:b", { cookie }), baseEnv());
       expect(await heroHtml(res)).toContain('data-exp-variant="b"');
       const control = await worker.fetch(get("/?exp=hero_cta:control", { cookie }), baseEnv());
@@ -465,7 +466,7 @@ describe("QA override (?exp=<id>:<variant>)", () => {
 
   test("a forced QA preview never sets a visitor cookie and is never counted as exposure", async () => {
     await withHeroRunning({}, async () => {
-      const cookie = `mamoru_list=${await sealSession("k1", "ottodevs@gmail.com")}`;
+      const cookie = `mamoru_list=${await sealSession("k1", "ops.one@gmail.com")}`;
       const { db, rows } = fakeDb();
       const { ctx, flush } = ctxCollector();
       const res = await worker.fetch(get("/?exp=hero_cta:b", { cookie }), baseEnv({ MAMORU_DB: db }), ctx as never);

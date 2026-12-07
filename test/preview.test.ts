@@ -47,6 +47,7 @@ function prodEnv(secret = "shh-secret"): Env {
   return {
     ASSETS: assets(),
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     STAGING: stagingFetcher(secret),
@@ -75,7 +76,7 @@ describe("/ops/preview gate", () => {
 
   test("an allowlisted session gets the staged page in the frame with a base href", async () => {
     const env = prodEnv();
-    const token = await sealSession("k1", "ottodevs@gmail.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const res = await worker.fetch(
       new Request("https://mamoru.lol/ops/preview-frame", { headers: { cookie: `mamoru_list=${token}` } }),
       env,
@@ -90,7 +91,7 @@ describe("/ops/preview gate", () => {
 
   test("the shell at /ops/preview frames the staged page and carries the banner label", async () => {
     const env = prodEnv();
-    const token = await sealSession("k1", "ottodevs@gmail.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const res = await worker.fetch(
       new Request("https://mamoru.lol/ops/preview/open?x=1", { headers: { cookie: `mamoru_list=${token}` } }),
       env,
@@ -105,7 +106,7 @@ describe("/ops/preview gate", () => {
 
   test("a sub-path (/ops/preview-frame/open) proxies to the matching staging path", async () => {
     const env = prodEnv();
-    const token = await sealSession("k1", "ottodevs@gmail.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const res = await worker.fetch(
       new Request("https://mamoru.lol/ops/preview-frame/open", { headers: { cookie: `mamoru_list=${token}` } }),
       env,
@@ -116,7 +117,7 @@ describe("/ops/preview gate", () => {
 
   test("non-HTML assets pass through untouched in the frame", async () => {
     const env = prodEnv();
-    const token = await sealSession("k1", "ottodevs@gmail.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const res = await worker.fetch(
       new Request("https://mamoru.lol/ops/preview-frame/_astro/site.css", {
         headers: { cookie: `mamoru_list=${token}` },
@@ -132,10 +133,11 @@ describe("/ops/preview gate", () => {
     const env: Env = {
       ASSETS: assets(),
       GOOGLE_CLIENT_ID: "id",
+      OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
       GOOGLE_CLIENT_SECRET: "secret",
       OPS_SESSION_SECRET: "k1",
     };
-    const token = await sealSession("k1", "ottodevs@gmail.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const res = await worker.fetch(
       new Request("https://mamoru.lol/ops/preview-frame", { headers: { cookie: `mamoru_list=${token}` } }),
       env,

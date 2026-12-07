@@ -96,12 +96,13 @@ async function opsEnv(db: D1Db | undefined, ethUsd: number | null = 2000) {
   const env: Env = {
     ASSETS: { fetch: async () => new Response("asset") } as unknown as Fetcher,
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     WAITLIST: memoryKv(ethUsd) as unknown as Env["WAITLIST"],
     ...(db ? { MAMORU_DB: db } : {}),
   };
-  const sealed = await sealSession("k1", "ottodevs@gmail.com");
+  const sealed = await sealSession("k1", "ops.one@gmail.com");
   return { env, cookie: `mamoru_list=${sealed}` };
 }
 

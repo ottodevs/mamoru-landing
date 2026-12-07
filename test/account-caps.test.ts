@@ -15,11 +15,12 @@ async function opsEnv(db: D1Db | undefined) {
   const env: Env = {
     ASSETS: { fetch: async () => new Response("asset") } as unknown as Fetcher,
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     ...(db ? { MAMORU_DB: db } : {}),
   };
-  const sealed = await sealSession("k1", "ottodevs@gmail.com");
+  const sealed = await sealSession("k1", "ops.one@gmail.com");
   return { env, cookie: `mamoru_list=${sealed}` };
 }
 
@@ -128,7 +129,7 @@ describe("/ops/accounts/cap", () => {
     expect(res.status).toBe(200);
     expect(html).toContain("may now run up to 1,500 USDC");
     expect(html).toContain("next settings poll");
-    expect(rowsOf(db).at(-1)).toMatchObject({ account_key: A, cap_usdc: 1500, author: "ottodevs@gmail.com", reason: "smaller test" });
+    expect(rowsOf(db).at(-1)).toMatchObject({ account_key: A, cap_usdc: 1500, author: "ops.one@gmail.com", reason: "smaller test" });
   });
 
   test("raising asks to confirm; the confirm writes; a stale confirm is refused", async () => {
@@ -149,7 +150,7 @@ describe("/ops/accounts/cap", () => {
     const done = await worker.fetch(post("/ops/accounts/cap", confirmBodyOf(ask2), cookie), env);
     expect(done.status).toBe(200);
     expect(await done.text()).toContain("may now run up to 3,000 USDC");
-    expect(rowsOf(db).at(-1)).toMatchObject({ cap_usdc: 3000, author: "ottodevs@gmail.com" });
+    expect(rowsOf(db).at(-1)).toMatchObject({ cap_usdc: 3000, author: "ops.one@gmail.com" });
   });
 
   test("a confirm token for another amount is refused and asks again", async () => {

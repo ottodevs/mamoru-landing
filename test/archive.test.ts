@@ -19,10 +19,11 @@ async function archiveEnv() {
       },
     } as unknown as Fetcher,
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
   };
-  const cookie = `mamoru_list=${await sealSession("k1", "ottodevs@gmail.com")}`;
+  const cookie = `mamoru_list=${await sealSession("k1", "ops.one@gmail.com")}`;
   return { env, cookie, fetched };
 }
 

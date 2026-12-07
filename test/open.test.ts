@@ -120,6 +120,7 @@ function opsEnv(): Env {
   return {
     ASSETS: siteAssets(),
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
   };
@@ -147,7 +148,7 @@ describe("site gate", () => {
 
   test("an allowlisted session gets the preview, and / stays the teaser until the instant", async () => {
     const env = opsEnv();
-    const token = await sealSession("k1", "ottodevs@gmail.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const preview = await worker.fetch(
       new Request("https://mamoru.lol/ops/landing", {
         headers: { cookie: `mamoru_list=${token}` },
@@ -209,7 +210,7 @@ describe("hosts", () => {
     expect(stranger.status).toBe(302);
     expect(stranger.headers.get("location") ?? "").toContain("https://accounts.google.com/");
 
-    const token = await sealSession("k1", "ottodevs@gmail.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const home = await worker.fetch(
       new Request("https://mamoru.lol/ops/app", { headers: { cookie: `mamoru_list=${token}` } }),
       env,

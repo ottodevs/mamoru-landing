@@ -51,12 +51,13 @@ async function consoleEnv(opts: { list?: boolean } = {}) {
   const env: Env = {
     ASSETS: { fetch: async () => new Response("asset") } as unknown as Fetcher,
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     MAMORU_DB: quietDb(),
     ...(opts.list === false ? {} : { WAITLIST: kv }),
   };
-  const cookie = `mamoru_list=${await sealSession("k1", "ottodevs@gmail.com")}`;
+  const cookie = `mamoru_list=${await sealSession("k1", "ops.one@gmail.com")}`;
   return { env, store, cookie };
 }
 
@@ -210,8 +211,8 @@ describe("one frame for every section", () => {
       expect(html).toMatch(new RegExp(`<h1[^>]*>${s.title}</h1>`));
       expect(html).toContain(s.marker);
       expect(html).toContain('<form class="ops-who" method="post" action="/ops/logout">');
-      expect(html).toContain("ot•••@gm•••.com");
-      expect(html).not.toContain("ottodevs@gmail.com");
+      expect(html).toContain("op•••@gm•••.com");
+      expect(html).not.toContain("ops.one@gmail.com");
       expect(html.match(/<style>/g)?.length).toBe(1);
       // Theme (head, before paint), motion (head), the router, and the console client.
       expect(html.match(/<script /g)?.length).toBe(4);
@@ -303,7 +304,7 @@ describe("the gate applies to fragments", () => {
     const { setSystemTime } = await import("bun:test");
     try {
       setSystemTime(new Date("2026-10-01T00:00:00Z"));
-      const old = `mamoru_list=${await sealSession("k1", "ottodevs@gmail.com")}`;
+      const old = `mamoru_list=${await sealSession("k1", "ops.one@gmail.com")}`;
       setSystemTime(new Date("2026-10-02T00:00:00Z"));
       const res = await worker.fetch(get("/ops/money/funding", { cookie: old, "x-ops-fragment": "1" }), env);
       expect(res.status).toBe(401);

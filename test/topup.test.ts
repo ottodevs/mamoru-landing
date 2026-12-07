@@ -225,6 +225,7 @@ describe("the gate, on every /ops route", () => {
     return {
       ASSETS: { fetch: async () => new Response("asset", { status: 200, headers: { "content-type": "text/html" } }) } as unknown as Fetcher,
       GOOGLE_CLIENT_ID: "id",
+      OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
       GOOGLE_CLIENT_SECRET: "secret",
       OPS_SESSION_SECRET: "k1",
     };
@@ -264,7 +265,7 @@ describe("the gate, on every /ops route", () => {
   });
 
   test("a forged session cookie is no session", async () => {
-    const forged = `mamoru_list=${await sealSession("another-secret", "ottodevs@gmail.com")}`;
+    const forged = `mamoru_list=${await sealSession("another-secret", "ops.one@gmail.com")}`;
     const res = await worker.fetch(new Request("https://mamoru.lol/ops/infra", { headers: { cookie: forged } }), opsEnv());
     expect(res.status).toBe(302);
     expect(res.headers.get("location") ?? "").toContain("https://accounts.google.com/");
@@ -272,7 +273,7 @@ describe("the gate, on every /ops route", () => {
   });
 
   test("POST /ops/infra/refresh refuses a wrong CSRF token", async () => {
-    const cookie = `mamoru_list=${await sealSession("k1", "ottodevs@gmail.com")}`;
+    const cookie = `mamoru_list=${await sealSession("k1", "ops.one@gmail.com")}`;
     const res = await worker.fetch(
       new Request("https://mamoru.lol/ops/infra/refresh", {
         method: "POST",
