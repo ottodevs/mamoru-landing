@@ -123,6 +123,7 @@ import {
   isPreviewPath,
   parsePreviewTarget,
   previewReturnUrl,
+  internalOnlyOnProd,
   proxyPreview,
   selfGate,
   withStagingMeta,
@@ -1403,6 +1404,7 @@ export default {
   async fetch(request: Request, env: Env, ctx?: Background): Promise<Response> {
     const blocked = await selfGate(request, env);
     if (blocked) return blocked;
+    if (internalOnlyOnProd(new URL(request.url).pathname, env)) return notFound();
     return withStagingMeta(finish(await dispatch(request, env, ctx)), env, request);
   },
 
