@@ -1,0 +1,88 @@
+---
+/**
+ * Shell for the /explore/ops design explorations. Static, sample data only,
+ * never linked from the public landing. noindex on every page.
+ */
+import "../../styles/explore-ops.css";
+interface Props {
+  title: string;
+  dir: "hub" | "ledger" | "desk" | "pulse";
+}
+const { title, dir } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="theme-color" content="#F8F5EF" />
+    <link rel="icon" href="/mark-two-stones.png" type="image/png" />
+    <title>{title} · Mamoru ops exploration</title>
+  </head>
+  <body class={`xo xo-${dir}`}>
+    <slot />
+    <div class="xo-sample" role="note">Exploration — sample data</div>
+    <script is:inline>
+      (function () {
+        // Under the gated preview the page carries a <base> pointing at the staging origin,
+        // so root links are rebuilt against the address bar (keeps /ops/preview in front).
+        var p = location.pathname;
+        var i = p.indexOf("/explore/ops");
+        var prefix = i > 0 ? p.slice(0, i) : "";
+        document.querySelectorAll('a[href^="/explore/ops"]').forEach(function (a) {
+          a.setAttribute("href", location.origin + prefix + a.getAttribute("href"));
+        });
+        var last = null;
+        function open(id, from) {
+          var el = document.getElementById(id);
+          if (!el) return;
+          el.setAttribute("data-open", "");
+          document.documentElement.classList.add("xo-lock");
+          last = from || null;
+          var f = el.querySelector("[data-close]");
+          if (f) f.focus({ preventScroll: true });
+        }
+        function closeAll() {
+          document.querySelectorAll("[data-sheet][data-open]").forEach(function (el) {
+            el.removeAttribute("data-open");
+          });
+          document.documentElement.classList.remove("xo-lock");
+          if (last) last.focus({ preventScroll: true });
+        }
+        document.addEventListener("click", function (e) {
+          var t = e.target.closest("[data-opens]");
+          if (t) {
+            e.preventDefault();
+            document.querySelectorAll("[data-opens][aria-current]").forEach(function (r) { r.removeAttribute("aria-current"); });
+            if (t.hasAttribute("data-mark")) t.setAttribute("aria-current", "true");
+            open(t.getAttribute("data-opens"), t);
+            return;
+          }
+          if (e.target.closest("[data-close]")) { e.preventDefault(); closeAll(); }
+          var seg = e.target.closest("[data-seg]");
+          if (seg) {
+            var group = seg.parentElement;
+            group.querySelectorAll("[data-seg]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === seg)); });
+            var host = document.querySelector(group.getAttribute("data-target"));
+            if (host) host.setAttribute("data-filter", seg.getAttribute("data-seg"));
+          }
+          var act = e.target.closest("[data-act]");
+          if (act) {
+            e.preventDefault();
+            var out = act.parentElement.querySelector(".xo-ack");
+            if (out) out.textContent = act.getAttribute("data-act");
+          }
+        });
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape") return closeAll();
+          var t = e.target;
+          if ((e.key === "Enter" || e.key === " ") && t.matches && t.matches('[data-opens][role="button"]')) {
+            e.preventDefault();
+            t.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

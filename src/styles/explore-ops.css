@@ -1,0 +1,128 @@
+/* /explore/ops design explorations. The app's language, copied: tokens, grain, .tr-btn, chips, sheets.
+   Not loaded by any public page. */
+
+@font-face { font-family: "Noto Serif"; src: url("/fonts/NotoSerif-400.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/fonts/plex-mono-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/fonts/plex-mono-700.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  --paper: #f4f0e6;
+  --rice: #f8f5ef;
+  --ink: #0f0f0e;
+  --wash: #d9d2c3;
+  --hair: #c9c1af;
+  --key: #e6dfd0;
+  --emerald: #2f5d50;
+  --stone: #8a8578;
+  --muted: #5e5a52;
+  --alert: #9b2c2c;
+  --alert-ink: #6b1f1f;
+  --umber: #96641a;
+  --serif: "Noto Serif", "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --sheet-ease: cubic-bezier(.2, .8, .2, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  margin: 0;
+  overflow-x: clip;
+  background: var(--rice) url("/rice-washi-tile.webp") repeat;
+  background-size: 256px 256px;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+html.xo-lock { overflow: hidden; }
+
+body.xo {
+  margin: 0;
+  min-height: 100dvh;
+  overflow-x: clip;
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.xo a { color: inherit; }
+.xo h1, .xo h2, .xo h3, .xo p { margin: 0; }
+.xo h1, .xo h2, .xo h3 { font-weight: 400; text-wrap: balance; }
+.xo button { font: inherit; color: inherit; }
+.xo :focus-visible { outline: 2px solid var(--emerald); outline-offset: 3px; }
+
+/* Data voice */
+.mono { font-family: var(--mono); }
+.lbl { font-family: var(--mono); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.lbl.b { font-weight: 700; color: var(--ink); }
+.num { font-variant-numeric: tabular-nums; }
+.neg { color: var(--alert); }
+.pos { color: var(--emerald); }
+.muted { color: var(--muted); }
+
+/* The fixed "this is not live" label */
+.xo-sample {
+  position: fixed; z-index: 90; right: 12px; top: 12px;
+  padding: 5px 10px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase;
+  pointer-events: none;
+}
+@media (max-width: 760px) { .xo-sample { top: auto; bottom: calc(70px + env(safe-area-inset-bottom)); right: 8px; font-size: 9.5px; padding: 4px 8px; } }
+.xo-hub .xo-sample { bottom: 12px; top: auto; }
+html.xo-lock .xo-sample { top: auto; right: auto; bottom: 12px; left: 12px; }
+@media (max-width: 760px) { html.xo-lock .xo-sample { bottom: auto; top: 8px; left: 8px; } }
+
+/* State dots: ok emerald, warn umber, bad alert, stale hollow stone */
+.dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); vertical-align: middle; }
+.dot.warn { background: var(--umber); }
+.dot.bad { background: var(--alert); }
+.dot.stale, .dot.idle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--stone); }
+
+/* Chip (app .chip) */
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border: 1px solid var(--hair); border-radius: 999px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; color: var(--ink); background: transparent; }
+.chip.ink { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.chip.alert { color: var(--alert); border-color: currentColor; }
+
+/* The signature key button, copied from the app's top-row.css (.tr-btn). */
+.tr-btn { all: unset; box-sizing: border-box; cursor: pointer; user-select: none; display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 44px; padding: 0 18px; border: 1.5px solid var(--ink); border-bottom-width: 4px; background-color: var(--key); background-image: linear-gradient(var(--ink), var(--ink)); background-repeat: no-repeat; background-position: bottom; background-size: 100% 0; font-family: var(--mono); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--ink); white-space: nowrap; transition: background-size .28s var(--ease), color .2s, transform .12s, border-bottom-width .12s; }
+.tr-btn .ic { flex: none; transition: transform .25s var(--ease); }
+.tr-btn.dark { background-color: #1d1c1a; background-image: linear-gradient(var(--emerald), var(--emerald)); border-bottom-color: #000; color: var(--paper); }
+.tr-btn:not(:disabled):hover { background-size: 100% 100%; color: var(--paper); }
+.tr-btn.dark:not(:disabled):hover { border-color: var(--emerald); border-bottom-color: #000; }
+.tr-btn:not(.dark):not(:disabled):hover .ic { transform: translateY(-2px); }
+.tr-btn.dark:not(:disabled):hover .ic { transform: translateY(2px); }
+.tr-btn:not(:disabled):active { transform: translateY(2px); border-bottom-width: 2px; }
+.tr-btn:disabled { opacity: .45; cursor: not-allowed; }
+.tr-btn.sm { height: 36px; padding: 0 12px; font-size: 11px; }
+.xo-ack { font-family: var(--mono); font-size: 11.5px; letter-spacing: .04em; color: var(--emerald); min-height: 1em; }
+
+/* Text link with the app's underline */
+.ln { text-decoration: underline; text-decoration-color: var(--wash); text-underline-offset: 4px; transition: color .18s, text-decoration-color .18s; }
+.ln:hover { color: var(--emerald); text-decoration-color: currentColor; }
+
+/* Sheet: right side on desktop, bottom on phone (app position-sheet, 280 ms) */
+.sheet-wrap { position: fixed; inset: 0; z-index: 80; visibility: hidden; pointer-events: none; }
+.sheet-wrap[data-open] { visibility: visible; pointer-events: auto; }
+.sheet-veil { position: absolute; inset: 0; background: rgba(15, 15, 14, .18); opacity: 0; transition: opacity .28s var(--sheet-ease); border: 0; padding: 0; cursor: default; }
+.sheet-wrap[data-open] .sheet-veil { opacity: 1; }
+.sheet { position: absolute; top: 0; right: 0; bottom: 0; width: min(560px, 100%); overflow-y: auto; overscroll-behavior: contain; background: var(--paper); border-left: 1.5px solid var(--ink); transform: translateX(100%); transition: transform .28s var(--sheet-ease); }
+.sheet-wrap[data-open] .sheet { transform: none; }
+@media (max-width: 760px) {
+  .sheet { top: auto; left: 0; width: 100%; max-height: 88dvh; border-left: 0; border-top: 1.5px solid var(--ink); transform: translateY(100%); }
+}
+.sheet-x { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid var(--hair); border-radius: 50%; }
+.sheet-x:hover { border-color: var(--ink); }
+
+/* Sparkline / chart strokes */
+.spark { display: block; overflow: visible; }
+.spark path { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.spark.em path { stroke: var(--emerald); }
+.spark.al path { stroke: var(--alert); }
+
+@media (prefers-reduced-motion: reduce) {
+  .xo *, .xo *::before, .xo *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}

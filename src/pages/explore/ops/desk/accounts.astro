@@ -1,0 +1,161 @@
+---
+import Shell from "../../../../components/explore-ops/Shell.astro";
+import DeskFrame from "../../../../components/explore-ops/DeskFrame.astro";
+import MobileNav from "../../../../components/explore-ops/MobileNav.astro";
+import AccountDrawer from "../../../../components/explore-ops/AccountDrawer.astro";
+import { accounts, cases, derived, stats, usd, signed, sparkPath, asOfShort } from "../../../../components/explore-ops/data";
+
+type A = (typeof accounts)[number];
+const tags = (a: A) => {
+  const t: string[] = [];
+  if (a.vsHold7d !== null && a.vsHold7d < 0) t.push("below");
+  if (a.bleed7d < 0) t.push("bleed");
+  if (a.state === "idle" || a.state === "waiting") t.push("idle");
+  if ([a.methods.passkey, a.methods.guardian, a.methods.backup].filter(Boolean).length < 2) t.push("single");
+  return t.join(" ");
+};
+const count = (k: string) => accounts.filter((a) => tags(a).split(" ").includes(k)).length;
+const filters: [string, string, number][] = [
+  ["all", "All", stats.accounts],
+  ["below", "Below hold", count("below")],
+  ["bleed", "Rerange bleed", count("bleed")],
+  ["idle", "Stopped > 48 h", count("idle")],
+  ["single", "No second method", count("single")],
+];
+const stateDot = (a: A) => (a.inRange === false ? "bad" : a.state === "earning" ? "" : a.state === "signed-up" ? "idle" : "warn");
+---
+<Shell title="Desk · Accounts" dir="desk">
+  <DeskFrame current="accounts" title="Accounts" crumb={`Accounts · as of ${asOfShort}`}>
+    <div slot="head" class="da-strip mono">
+      <span><b>{derived.earning}</b> earning</span>
+      <span><b>{derived.idleAccts}</b> money waiting</span>
+      <span><b>{derived.signedUp}</b> no deposit</span>
+      <span><b>2</b> out of range</span>
+    </div>
+
+    <section class="da-queue">
+      <header class="da-qh"><h2 class="lbl b">Support queue</h2><span class="mono muted">{cases.length} open · all waiting on user · SLA clock from notice</span></header>
+      <ol>
+        {cases.map((c) => (
+          <li>
+            <button type="button" data-opens="dk-drawer">
+              <span class="mono da-qid">{c.id}</span>
+              <span class="da-qk">{c.kind}</span>
+              <span class="mono da-qm">acct {c.acct}… · {c.closesIn}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </section>
+
+    <div class="da-bar">
+      <div class="da-seg mono" role="group" aria-label="Saved filters" data-target="#dk-reg">
+        {filters.map(([k, l, n], i) => (
+          <button type="button" data-seg={k} aria-pressed={i === 0 ? "true" : "false"}>{l} <b>{n}</b></button>
+        ))}
+      </div>
+    </div>
+
+    <div class="da-sheet">
+      <table class="da-reg" id="dk-reg" data-filter="all">
+        <thead class="mono">
+          <tr><th></th><th>Account</th><th class="r">Balance</th><th>7 days</th><th class="r">vs hold</th><th class="r">Bleed</th><th>Methods</th><th>Case</th></tr>
+        </thead>
+        <tbody>
+          {accounts.map((a) => (
+            <tr class={tags(a)} data-opens="dk-drawer" data-mark tabindex="0" role="button" aria-label={`Open acct ${a.id}`}>
+              <td><span class={`dot ${stateDot(a)}`}></span></td>
+              <td class="mono da-id">acct {a.id}…<span>{a.state}{a.inRange === false ? " · out of range" : ""}</span></td>
+              <td class="r num da-usd">{usd(a.usd)}</td>
+              <td><svg class="spark em" viewBox="0 0 90 20" width="90" height="20" aria-hidden="true"><path d={sparkPath(a.spark, 90, 20)} /></svg></td>
+              <td class={`r num ${a.vsHold7d === null ? "muted" : a.vsHold7d < 0 ? "neg" : "pos"}`}>{a.vsHold7d === null ? "—" : `${signed(a.vsHold7d)} %`}</td>
+              <td class={`r num ${a.bleed7d < 0 ? "neg" : "muted"}`}>{a.bleed7d < 0 ? signed(a.bleed7d, 2) : "—"}</td>
+              <td class="da-meth" aria-label="passkey, guardian, backup">
+                <span class={a.methods.passkey ? "on" : ""}></span><span class={a.methods.guardian ? "on" : ""}></span><span class={a.methods.backup ? "on" : ""}></span>
+              </td>
+              <td>{a.sop ? <span class="chip">{a.sop}</span> : null}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="da-more mono">12 of {stats.accounts} · sorted by balance · J/K to move, Space to peek</p>
+    </div>
+  </DeskFrame>
+  <AccountDrawer id="dk-drawer" variant="desk" />
+  <MobileNav base="/explore/ops/desk/" current="accounts" variant="desk" />
+</Shell>
+
+<style>
+  .da-strip { display: flex; flex-wrap: wrap; gap: 8px 26px; margin-top: 12px; font-size: 12px; letter-spacing: .06em; color: var(--muted); }
+  .da-strip b { font-family: var(--serif); font-weight: 400; font-size: 1.4rem; color: var(--ink); margin-right: 4px; }
+  .da-queue { background: var(--paper); border: 1px solid var(--wash); padding: 0 22px 6px; }
+  .da-qh { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; padding: 14px 0 12px; border-bottom: 1px solid var(--wash); }
+  .da-qh .mono { font-size: 11px; }
+  .da-queue ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .da-queue li + li { border-left: 1px solid var(--wash); }
+  .da-queue button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 4px; width: 100%; height: 100%; padding: 14px 14px 14px 0; }
+  .da-queue li + li button { padding-left: 14px; }
+  .da-queue button:hover .da-qk { color: var(--emerald); }
+  .da-queue button:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
+  .da-qid { font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+  .da-qk { font-size: 1.02rem; line-height: 1.25; transition: color .18s; }
+  .da-qm { font-size: 10.5px; color: var(--muted); }
+  .da-bar { margin-top: 22px; }
+  .da-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--ink); }
+  .da-seg button { all: unset; cursor: pointer; padding: 8px 14px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; border-left: 1px solid var(--ink); transition: background-color .18s, color .18s; }
+  .da-seg button:first-child { border-left: 0; }
+  .da-seg button b { font-weight: 400; color: var(--muted); margin-left: 4px; }
+  .da-seg button:hover { background: rgba(217, 210, 195, .5); }
+  .da-seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .da-seg button[aria-pressed="true"] b { color: var(--wash); }
+  .da-seg button:focus-visible { outline: 2px solid var(--emerald); outline-offset: 2px; }
+  .da-sheet { margin-top: 12px; background: var(--paper); border: 1px solid var(--wash); padding: 0 22px 16px; overflow-x: auto; }
+  .da-reg { width: 100%; border-collapse: collapse; }
+  .da-reg th { padding: 14px 10px 10px 0; font-size: 10px; font-weight: 400; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); text-align: left; border-bottom: 1px solid var(--ink); white-space: nowrap; }
+  .da-reg td { padding: 11px 10px 11px 0; border-bottom: 1px solid var(--wash); vertical-align: middle; white-space: nowrap; }
+  .da-reg .r { text-align: right; padding-right: 20px; }
+  .da-reg tbody tr { cursor: pointer; transition: background-color .18s; }
+  .da-reg tbody tr:hover, .da-reg tbody tr[aria-current] { background: var(--rice); }
+  .da-reg tbody tr[aria-current] td:first-child { box-shadow: inset 2px 0 0 var(--ink); }
+  .da-reg tbody tr:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
+  .da-reg td:first-child { width: 22px; padding-left: 6px; }
+  .da-id { font-size: 13px; }
+  .da-id span { display: block; margin-top: 2px; font-size: 10.5px; color: var(--muted); }
+  .da-usd { font-size: 1.1rem; }
+  .da-meth { display: flex; gap: 4px; padding-top: 18px !important; }
+  .da-meth span { width: 14px; height: 6px; background: var(--wash); }
+  .da-meth span.on { background: var(--ink); }
+  .da-reg[data-filter="below"] tbody tr:not(.below),
+  .da-reg[data-filter="bleed"] tbody tr:not(.bleed),
+  .da-reg[data-filter="idle"] tbody tr:not(.idle),
+  .da-reg[data-filter="single"] tbody tr:not(.single) { display: none; }
+  .da-more { margin-top: 12px; font-size: 11px; color: var(--muted); }
+  @media (max-width: 1100px) {
+    .da-queue ol { grid-template-columns: 1fr 1fr; }
+    .da-queue li:nth-child(3) { border-left: 0; }
+    .da-queue li:nth-child(n+3) { border-top: 1px solid var(--wash); }
+    .da-queue li:nth-child(3) button { padding-left: 0; }
+  }
+  @media (max-width: 760px) {
+    .da-queue { padding: 0 14px 4px; }
+    .da-queue ol { grid-template-columns: 1fr; }
+    .da-queue li + li { border-left: 0; border-top: 1px solid var(--wash); }
+    .da-queue li + li button { padding-left: 0; }
+    .da-seg { display: flex; }
+    .da-seg button { flex: 1 1 auto; padding: 8px 10px; font-size: 10px; text-align: center; border-top: 1px solid var(--ink); margin-top: -1px; }
+    .da-sheet { padding: 0 14px 12px; overflow: visible; }
+    .da-reg thead { display: none; }
+    .da-reg, .da-reg tbody { display: block; }
+    .da-reg tbody tr { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--wash); }
+    .da-reg td { padding: 0 !important; border: 0; white-space: normal; }
+    .da-reg td:nth-child(1) { grid-row: 1; width: auto; }
+    .da-reg td:nth-child(2) { grid-column: 2; grid-row: 1; }
+    .da-reg td:nth-child(3) { grid-column: 3; grid-row: 1; }
+    .da-reg td:nth-child(4) { grid-column: 2; grid-row: 2; }
+    .da-reg td:nth-child(5) { grid-column: 3; grid-row: 2; font-size: .9rem; }
+    .da-reg td:nth-child(6), .da-reg td:nth-child(7) { display: none; }
+    .da-reg td:nth-child(8) { grid-column: 2 / 4; grid-row: 3; }
+    .da-reg td:nth-child(8):empty { display: none; }
+    .da-reg tbody tr[aria-current] td:first-child { box-shadow: none; }
+  }
+</style>

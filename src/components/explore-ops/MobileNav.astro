@@ -1,0 +1,40 @@
+---
+/** Phone bar from the spec (Today, Support, Accounts, Development, More). Only Today and Accounts exist here. */
+interface Props { base: string; current: "today" | "accounts"; variant: "ledger" | "desk" | "pulse" }
+const { base, current, variant } = Astro.props;
+const items = [
+  { id: "today", label: "Today", href: base, d: "M3 9.5 10 4l7 5.5V16H3z" },
+  { id: "support", label: "Support", href: null, d: "M4 5h12v8H9l-4 3v-3H4z", n: 4 },
+  { id: "accounts", label: "Accounts", href: `${base}accounts/`, d: "M10 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 17c.8-3.2 3.2-5 6-5s5.2 1.8 6 5" },
+  { id: "dev", label: "Dev", href: null, d: "M7 6 3 10l4 4M13 6l4 4-4 4" },
+  { id: "more", label: "More", href: null, d: "M4 10h.01M10 10h.01M16 10h.01" },
+];
+---
+<nav class={`mnav mnav-${variant}`} aria-label="Areas (phone)">
+  {items.map((it) => {
+    const inner = (
+      <>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d={it.d} fill="none" stroke="currentColor" stroke-width={it.id === "more" ? 3 : 1.5} stroke-linecap="round" stroke-linejoin="round" /></svg>
+        <span>{it.label}{it.n ? <b>{it.n}</b> : null}</span>
+      </>
+    );
+    return it.href ? (
+      <a href={it.href} aria-current={current === it.id ? "page" : undefined}>{inner}</a>
+    ) : (
+      <span class="off" title="Not part of this exploration">{inner}</span>
+    );
+  })}
+</nav>
+
+<style>
+  .mnav { display: none; }
+  @media (max-width: 760px) {
+    .mnav { position: fixed; z-index: 70; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1.5px solid var(--ink); }
+    .mnav a, .mnav .off { display: grid; justify-items: center; gap: 3px; padding: 6px 0; text-decoration: none; font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink); }
+    .mnav .off { color: var(--stone); }
+    .mnav a[aria-current] { color: var(--emerald); }
+    .mnav a[aria-current] span { border-bottom: 1.5px solid currentColor; }
+    .mnav b { margin-left: 4px; font-weight: 700; color: var(--alert); }
+    .mnav-pulse { background: var(--rice); }
+  }
+</style>

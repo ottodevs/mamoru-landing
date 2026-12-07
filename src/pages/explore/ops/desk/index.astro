@@ -1,0 +1,197 @@
+---
+import Shell from "../../../../components/explore-ops/Shell.astro";
+import DeskFrame from "../../../../components/explore-ops/DeskFrame.astro";
+import MobileNav from "../../../../components/explore-ops/MobileNav.astro";
+import { alerts, areas, due, decisions, train, north, stats, series, sparkPath, signed, asOfShort, cases, derived } from "../../../../components/explore-ops/data";
+
+const stageOrder = [
+  ["branch", "Branch"],
+  ["main", "Main"],
+  ["beta", "Beta"],
+  ["frozen", "Frozen"],
+  ["prod", "Prod"],
+] as const;
+const total = Object.values(train.byStage).reduce((s, n) => s + n, 0);
+const days = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+const areaLine: Record<string, { v: string; s: number[] }> = {
+  today: { v: `${alerts.length} open`, s: series.support },
+  dev: { v: `${stats.openTickets} tickets`, s: series.tickets },
+  accounts: { v: `${derived.earning} earning`, s: series.deposits },
+  support: { v: `${cases.length} waiting`, s: series.support },
+  crm: { v: "9 next steps", s: series.crm },
+  business: { v: `${stats.feesCollected.toFixed(2)} fees`, s: series.earnedDay },
+  marketing: { v: "log stale", s: series.posts },
+  engine: { v: `${stats.relayerRunwayDays} d runway`, s: series.runway },
+};
+---
+<Shell title="Desk · Today" dir="desk">
+  <DeskFrame current="today" title="Today" crumb={`Today · as of ${asOfShort}`}>
+    <p slot="head" class="dt-sum">{alerts.length} things need a look, <span class="neg">1 now</span>. The train is on plan day.</p>
+
+    <section class="dt-sheet">
+      <header class="dt-sh"><h2 class="lbl b">Queue by risk</h2><span class="mono muted">deduplicated · newest first within level</span></header>
+      <ul class="dt-strips">
+        {alerts.map((a) => (
+          <li class={`dt-strip s-${a.state}`}>
+            <span class="dt-sev mono">{a.sev}</span>
+            <span class={`dot ${a.state}`}></span>
+            <div class="dt-txt">
+              <p>{a.title}</p>
+              <p class="mono muted">{a.area} · {a.detail}</p>
+            </div>
+            <span class="mono dt-age">{a.age}</span>
+            {a.area === "Accounts" || a.area === "Support" ? (
+              <a class="tr-btn sm" href="/explore/ops/desk/accounts/">Open</a>
+            ) : (
+              <button class="tr-btn sm" disabled title="Not part of this exploration">Open</button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <div class="dt-two">
+      <section class="dt-sheet">
+        <header class="dt-sh"><h2 class="lbl b">Release train</h2><span class="mono muted">{train.week}</span></header>
+        <div class="dt-week">
+          {days.map((d, i) => (
+            <div class={`dt-day ${i === 0 ? "now" : ""}`}>
+              <span class="mono">{d}</span>
+              <span class="dt-day-s">{i === 0 ? "Plan · beta opens" : i < 3 ? "Beta" : i === 3 ? "Freeze" : "Prod"}</span>
+            </div>
+          ))}
+        </div>
+        <div class="dt-stack" aria-label="Tickets by real stage">
+          {stageOrder.map(([k]) => train.byStage[k] ? <span class={`st-${k}`} style={`flex:${train.byStage[k]}`}></span> : null)}
+        </div>
+        <ul class="dt-stack-k mono">
+          {stageOrder.map(([k, l]) => (
+            <li><span class={`sw st-${k}`}></span>{l}<b>{train.byStage[k]}</b></li>
+          ))}
+        </ul>
+        <dl class="dt-dl mono">
+          <div><dt>Planned Mon</dt><dd>{train.planned}</dd></div>
+          <div><dt>Added</dt><dd>{train.added}</dd></div>
+          <div><dt>Mismatch</dt><dd class="neg">{train.mismatch}</dd></div>
+          <div><dt>p50 / p90</dt><dd>{train.p50} / {train.p90}</dd></div>
+        </dl>
+      </section>
+
+      <section class="dt-sheet">
+        <header class="dt-sh"><h2 class="lbl b">North line</h2><span class="mono muted">vs hold · 7 d · owners</span></header>
+        <div class="dt-north">
+          <p class="dt-big num neg">{signed(north.vsHold7d)}<span>%</span></p>
+          <svg class="spark al" viewBox="0 0 200 54" width="200" height="54" aria-label="vs hold, 14 days"><path d={sparkPath(series.vsHold, 200, 54)} /></svg>
+        </div>
+        <dl class="dt-dl mono">
+          <div><dt>Above hold</dt><dd>{north.aboveHold} %</dd></div>
+          <div><dt>Bleed 7d</dt><dd class="neg">{signed(north.bleed7d, 2)}</dd></div>
+          <div><dt>Reranges</dt><dd>{north.reranges7d}</dd></div>
+          <div><dt>Coverage</dt><dd>72/75</dd></div>
+        </dl>
+        <p class="dt-foot mono">TVL, earned and APR live in <a class="ln" href="https://app.mamoru.lol/stats">/stats</a>.</p>
+      </section>
+    </div>
+
+    <div class="dt-two">
+      <section class="dt-sheet">
+        <header class="dt-sh"><h2 class="lbl b">Due in 72 h</h2></header>
+        <ul class="dt-list">
+          {due.map((d) => <li><span class="mono">{d.when}</span><span>{d.what}</span><span class="mono muted">{d.area}</span></li>)}
+        </ul>
+      </section>
+      <section class="dt-sheet">
+        <header class="dt-sh"><h2 class="lbl b">Decisions waiting</h2></header>
+        <ul class="dt-list dt-dec">
+          {decisions.map((d) => <li><span class="mono">{d.id}</span><span>{d.q}</span><span></span></li>)}
+        </ul>
+      </section>
+    </div>
+
+    <section class="dt-sheet">
+      <header class="dt-sh"><h2 class="lbl b">Areas</h2><span class="mono muted">14 days</span></header>
+      <ul class="dt-areas">
+        {areas.filter((a) => a.id !== "today").map((a) => (
+          <li>
+            <span class={`dot ${a.state}`}></span>
+            {a.id === "accounts" ? <a class="ln" href="/explore/ops/desk/accounts/">{a.label}</a> : <span>{a.label}</span>}
+            <svg class={`spark ${a.state === "bad" ? "al" : ""}`} viewBox="0 0 160 24" width="160" height="24" aria-hidden="true"><path d={sparkPath(areaLine[a.id].s, 160, 24)} /></svg>
+            <span class="mono dt-av">{areaLine[a.id].v}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  </DeskFrame>
+  <MobileNav base="/explore/ops/desk/" current="today" variant="desk" />
+</Shell>
+
+<style>
+  .dt-sum { margin-top: 10px; font-size: 1.15rem; }
+  .dt-sheet { margin-top: 18px; padding: 0 22px 18px; background: var(--paper); border: 1px solid var(--wash); }
+  .dt-sh { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 14px 0 12px; border-bottom: 1px solid var(--wash); }
+  .dt-sh .mono { font-size: 11px; }
+  .dt-strips { list-style: none; margin: 0; padding: 0; }
+  .dt-strip { display: grid; grid-template-columns: 2rem 8px minmax(0, 1fr) 4rem auto; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--wash); }
+  .dt-strip:last-child { border-bottom: 0; }
+  .dt-sev { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .s-bad .dt-sev { color: var(--alert); font-weight: 700; }
+  .dt-txt p:first-child { font-size: 1.05rem; line-height: 1.3; }
+  .dt-txt .mono { margin-top: 3px; font-size: 11.5px; line-height: 1.45; }
+  .dt-age { font-size: 11px; color: var(--muted); text-align: right; }
+  .dt-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  .dt-two > .dt-sheet { min-width: 0; }
+  .dt-week { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 14px; border: 1px solid var(--wash); }
+  .dt-day { display: grid; gap: 2px; padding: 8px 8px 10px; border-left: 1px solid var(--wash); min-width: 0; }
+  .dt-day:first-child { border-left: 0; }
+  .dt-day .mono { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .dt-day-s { font-size: .88rem; line-height: 1.25; }
+  .dt-day.now { background: var(--ink); color: var(--paper); }
+  .dt-day.now .mono { color: var(--wash); }
+  .dt-stack { display: flex; gap: 2px; height: 10px; margin-top: 18px; }
+  .st-branch { background: var(--wash); }
+  .st-main { background: var(--stone); }
+  .st-beta { background: #c08a3e; }
+  .st-frozen { background: #5b7a99; }
+  .st-prod { background: var(--emerald); }
+  .dt-stack-k { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 11px; }
+  .dt-stack-k li { display: inline-flex; align-items: center; gap: 6px; }
+  .dt-stack-k b { font-weight: 700; }
+  .sw { display: inline-block; width: 10px; height: 10px; }
+  .dt-dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 16px 0 0; border-top: 1px solid var(--wash); }
+  .dt-dl div { padding: 10px 8px 0 0; }
+  .dt-dl dt { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .dt-dl dd { margin: 4px 0 0; font-size: 14px; }
+  .dt-north { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: 14px; }
+  .dt-big { font-size: 3.6rem; line-height: .95; letter-spacing: -.02em; }
+  .dt-big span { font-size: 1.4rem; margin-left: 2px; }
+  .dt-north .spark { flex: 0 1 200px; min-width: 0; }
+  .dt-foot { margin-top: 14px; font-size: 11px; color: var(--muted); }
+  .dt-list { list-style: none; margin: 0; padding: 0; }
+  .dt-list li { display: grid; grid-template-columns: 6.6rem minmax(0, 1fr) auto; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--wash); font-size: .98rem; line-height: 1.35; }
+  .dt-list li:last-child { border-bottom: 0; }
+  .dt-list .mono { font-size: 11px; padding-top: 3px; }
+  .dt-dec li { grid-template-columns: 2.4rem minmax(0, 1fr); }
+  .dt-dec li > :last-child { display: none; }
+  .dt-areas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  .dt-areas li { display: grid; grid-template-columns: 8px 7.5rem minmax(0, 1fr) 7.5rem; gap: 14px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--wash); }
+  .dt-areas .spark { width: 100%; height: 24px; }
+  .dt-av { font-size: 11.5px; text-align: right; color: var(--muted); }
+  @media (max-width: 1100px) { .dt-areas { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .dt-two { grid-template-columns: 1fr; gap: 0; } }
+  @media (max-width: 760px) {
+    .dt-sum { font-size: 1rem; }
+    .dt-sheet { padding: 0 14px 14px; margin-top: 14px; }
+    .dt-strip { grid-template-columns: 8px minmax(0, 1fr) auto; gap: 6px 12px; }
+    .dt-sev { display: none; }
+    .dt-sh .mono { display: none; }
+    .dt-age { grid-column: 3; grid-row: 1; }
+    .dt-strip .tr-btn { grid-column: 2 / 4; justify-self: start; display: none; }
+    .dt-day { padding: 6px 5px 8px; }
+    .dt-day-s { font-size: .74rem; }
+    .dt-dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dt-list li { grid-template-columns: 5.6rem minmax(0, 1fr); }
+    .dt-list li > :last-child { display: none; }
+    .dt-areas li { grid-template-columns: 8px minmax(0, 1fr) 70px auto; gap: 10px; }
+    .dt-areas .spark { width: 70px; }
+  }
+</style>

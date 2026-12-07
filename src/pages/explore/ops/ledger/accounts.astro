@@ -1,0 +1,145 @@
+---
+import Shell from "../../../../components/explore-ops/Shell.astro";
+import LedgerMast from "../../../../components/explore-ops/LedgerMast.astro";
+import MobileNav from "../../../../components/explore-ops/MobileNav.astro";
+import AccountDrawer from "../../../../components/explore-ops/AccountDrawer.astro";
+import { accounts, cases, derived, stats, usd, signed } from "../../../../components/explore-ops/data";
+
+const tags = (a: (typeof accounts)[number]) => {
+  const t: string[] = [];
+  if (a.vsHold7d !== null && a.vsHold7d < 0) t.push("below");
+  if (a.bleed7d < 0) t.push("bleed");
+  if (a.state === "idle" || a.state === "waiting") t.push("idle");
+  if ([a.methods.passkey, a.methods.guardian, a.methods.backup].filter(Boolean).length < 2) t.push("single");
+  return t.join(" ");
+};
+const methodsN = (a: (typeof accounts)[number]) => [a.methods.passkey, a.methods.guardian, a.methods.backup].filter(Boolean).length;
+const filters = [
+  ["all", "All"],
+  ["below", "Below hold"],
+  ["bleed", "Rerange bleed"],
+  ["idle", "Money waiting"],
+  ["single", "One method only"],
+];
+---
+<Shell title="Ledger · Accounts" dir="ledger">
+  <LedgerMast current="accounts" />
+  <main class="la">
+    <div class="la-main">
+      <h1>Accounts</h1>
+      <p class="la-standfirst">
+        <b class="num">{stats.accounts}</b> accounts. <b class="num">{derived.earning}</b> earning,
+        <b class="num">{derived.idleAccts}</b> with money waiting to be placed, <b class="num">{derived.signedUp}</b> signed up without a deposit.
+        All on policy v8, Base only.
+      </p>
+
+      <div class="la-filters mono" role="group" aria-label="Filter" data-target="#la-reg">
+        {filters.map(([k, l], i) => (
+          <button type="button" data-seg={k} aria-pressed={i === 0 ? "true" : "false"}>{l}</button>
+        ))}
+      </div>
+
+      <table class="la-reg" id="la-reg" data-filter="all">
+        <thead class="mono">
+          <tr><th>Account</th><th class="r">Balance USD</th><th>State</th><th class="r">vs hold 7d</th><th class="r">Bleed 7d</th><th>Methods</th><th>Case</th></tr>
+        </thead>
+        <tbody>
+          {accounts.map((a) => (
+            <tr class={tags(a)} data-opens="la-drawer" data-mark tabindex="0" role="button" aria-label={`Open acct ${a.id}`}>
+              <td class="mono la-id">acct {a.id}…<span class="la-since">since {a.since}</span></td>
+              <td class="r num la-usd">{usd(a.usd)}</td>
+              <td class="la-state">
+                {a.state}{a.inRange === false ? <span class="neg"> · out of range</span> : null}
+              </td>
+              <td class={`r num ${a.vsHold7d === null ? "muted" : a.vsHold7d < 0 ? "neg" : "pos"}`}>{a.vsHold7d === null ? "—" : `${signed(a.vsHold7d)} %`}</td>
+              <td class={`r num ${a.bleed7d < 0 ? "neg" : "muted"}`}>{a.bleed7d < 0 ? signed(a.bleed7d, 2) : "—"}</td>
+              <td class="mono la-m">{methodsN(a)} of 3</td>
+              <td class="mono">{a.sop ?? ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="la-more mono">12 of 75 shown, largest first. Balances are sample data.</p>
+    </div>
+
+    <aside class="la-side">
+      <h2>Open cases</h2>
+      <p class="la-side-sub mono">All four wait on the user. Closure by inactivity: 7 days from notice.</p>
+      <ol class="la-cases">
+        {cases.map((c) => (
+          <li>
+            <button type="button" data-opens="la-drawer">
+              <span class="mono la-cid">{c.id} · acct {c.acct}…</span>
+              <span class="la-ck">{c.kind}</span>
+              <span class="mono la-cm">{c.closesIn} · funds {c.funds}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </aside>
+  </main>
+  <AccountDrawer id="la-drawer" variant="ledger" />
+  <MobileNav base="/explore/ops/ledger/" current="accounts" variant="ledger" />
+</Shell>
+
+<style>
+  .la { width: min(78rem, calc(100% - 32px)); margin: 0 auto; padding: 30px 0 96px; display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 0 40px; }
+  .la h1 { font-size: clamp(2.2rem, 4.5vw, 3.4rem); line-height: 1.02; letter-spacing: -.015em; }
+  .la-standfirst { margin-top: 12px !important; max-width: 44rem; font-size: 1.15rem; line-height: 1.5; }
+  .la-standfirst b { font-weight: 400; text-decoration: underline; text-decoration-color: var(--wash); text-underline-offset: 4px; }
+  .la-filters { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 26px; padding: 10px 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--wash); }
+  .la-filters button { all: unset; cursor: pointer; font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); padding-bottom: 2px; border-bottom: 1.5px solid transparent; }
+  .la-filters button:hover { color: var(--ink); }
+  .la-filters button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+  .la-filters button:focus-visible { outline: 2px solid var(--emerald); outline-offset: 3px; }
+  .la-reg { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  .la-reg th { padding: 10px 8px 8px 0; font-size: 10.5px; font-weight: 400; letter-spacing: .12em; text-transform: uppercase; text-align: left; color: var(--muted); border-bottom: 1px solid var(--ink); white-space: nowrap; }
+  .la-reg td { padding: 12px 8px 12px 0; border-bottom: 1px solid var(--wash); font-size: 1rem; vertical-align: baseline; }
+  .la-reg .r { text-align: right; padding-right: 18px; }
+  .la-reg tbody tr { cursor: pointer; transition: background-color .18s; }
+  .la-reg tbody tr:hover, .la-reg tbody tr[aria-current] { background: rgba(217, 210, 195, .35); }
+  .la-reg tbody tr:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
+  .la-id { font-size: 13px; }
+  .la-since { display: block; font-size: 10.5px; color: var(--stone); margin-top: 2px; }
+  .la-usd { font-size: 1.15rem; }
+  .la-state { font-size: .95rem; }
+  .la-m { font-size: 12px; }
+  .la-reg[data-filter="below"] tbody tr:not(.below),
+  .la-reg[data-filter="bleed"] tbody tr:not(.bleed),
+  .la-reg[data-filter="idle"] tbody tr:not(.idle),
+  .la-reg[data-filter="single"] tbody tr:not(.single) { display: none; }
+  .la-more { margin-top: 12px; font-size: 11px; letter-spacing: .04em; color: var(--muted); }
+  .la-side { padding-left: 28px; border-left: 1px solid var(--wash); }
+  .la-side h2 { font-size: 1.35rem; padding-bottom: 8px; border-bottom: 1px solid var(--ink); }
+  .la-side-sub { margin-top: 8px !important; font-size: 11px; line-height: 1.55; color: var(--muted); }
+  .la-cases { list-style: none; margin: 12px 0 0; padding: 0; }
+  .la-cases li { border-bottom: 1px solid var(--wash); }
+  .la-cases button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 4px; width: 100%; padding: 14px 0; }
+  .la-cases button:hover .la-ck { color: var(--emerald); }
+  .la-cases button:focus-visible { outline: 2px solid var(--emerald); outline-offset: 2px; }
+  .la-cid { font-size: 11px; letter-spacing: .06em; color: var(--muted); }
+  .la-ck { font-size: 1.1rem; line-height: 1.25; transition: color .18s; }
+  .la-cm { font-size: 11px; color: var(--muted); }
+  @media (max-width: 1000px) {
+    .la { grid-template-columns: 1fr; }
+    .la-side { padding-left: 0; border-left: 0; margin-top: 40px; }
+  }
+  @media (max-width: 760px) {
+    .la { padding: 20px 0 120px; }
+    .la-standfirst { font-size: 1.02rem; }
+    .la-filters { gap: 8px 16px; }
+    .la-reg thead { display: none; }
+    .la-reg, .la-reg tbody { display: block; }
+    .la-reg tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 0; border-bottom: 1px solid var(--wash); }
+    .la-reg td { padding: 0; border: 0; }
+    .la-reg .r { padding-right: 0; }
+    .la-reg td:nth-child(1) { grid-column: 1; grid-row: 1; }
+    .la-reg td:nth-child(2) { grid-column: 2; grid-row: 1; }
+    .la-reg td:nth-child(3) { grid-column: 1; grid-row: 2; font-size: .9rem; }
+    .la-reg td:nth-child(4) { grid-column: 2; grid-row: 2; font-size: .9rem; }
+    .la-reg td:nth-child(5), .la-reg td:nth-child(6) { display: none; }
+    .la-reg td:nth-child(7) { grid-column: 1; grid-row: 3; font-size: 11px; color: var(--alert); }
+    .la-reg td:nth-child(7):empty { display: none; }
+    .la-since { display: inline; margin-left: 8px; }
+  }
+</style>

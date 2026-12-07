@@ -1,0 +1,50 @@
+---
+import { areas, asOf, train } from "./data";
+interface Props { current: string }
+const { current } = Astro.props;
+const href: Record<string, string> = { today: "/explore/ops/ledger/", accounts: "/explore/ops/ledger/accounts/" };
+---
+<header class="lm">
+  <div class="lm-top mono">
+    <span>Mamoru · internal</span>
+    <span class="lm-env"><span class="dot"></span>prod {train.prod.tag} · beta {train.beta.tag}</span>
+  </div>
+  <p class="lm-title"><a href="/explore/ops/ledger/">The Ledger</a></p>
+  <div class="lm-date mono">
+    <span>{asOf}</span>
+    <span class="lm-hide">Week 50 · Issue no. 341</span>
+    <a class="ln" href="/explore/ops/">All directions</a>
+  </div>
+  <nav class="lm-nav mono" aria-label="Areas">
+    {areas.map((a) =>
+      href[a.id] ? (
+        <a href={href[a.id]} aria-current={a.id === current ? "page" : undefined}>{a.label}</a>
+      ) : (
+        <span>{a.label}</span>
+      )
+    )}
+  </nav>
+</header>
+
+<style>
+  .lm { width: min(78rem, calc(100% - 32px)); margin: 0 auto; padding-top: 28px; }
+  .lm-top, .lm-date { display: flex; justify-content: space-between; gap: 16px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .lm-top { padding-right: 230px; }
+  .lm-env { display: inline-flex; align-items: center; gap: 8px; }
+  .lm-title { margin: 14px 0 12px; padding: 10px 0 8px; border-top: 3px double var(--ink); border-bottom: 1px solid var(--ink); text-align: center; font-family: var(--serif); font-size: clamp(2.6rem, 7.5vw, 5.4rem); line-height: 1; letter-spacing: -.02em; }
+  .lm-title a { text-decoration: none; }
+  .lm-date { padding-bottom: 10px; border-bottom: 1px solid var(--ink); }
+  .lm-nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 26px; padding: 10px 0; border-bottom: 3px double var(--ink); font-size: 11.5px; letter-spacing: .14em; text-transform: uppercase; }
+  .lm-nav a { text-decoration: none; padding-bottom: 2px; border-bottom: 1.5px solid transparent; }
+  .lm-nav a:hover { color: var(--emerald); }
+  .lm-nav a[aria-current] { border-bottom-color: var(--ink); }
+  .lm-nav span { color: var(--stone); }
+  @media (max-width: 760px) {
+    .lm { padding-top: 16px; }
+    .lm-top { padding-right: 0; font-size: 10px; }
+    .lm-top > span:first-child { display: none; }
+    .lm-date { font-size: 10px; letter-spacing: .1em; }
+    .lm-hide { display: none; }
+    .lm-nav { display: none; }
+  }
+</style>

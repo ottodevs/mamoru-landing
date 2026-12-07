@@ -1,0 +1,107 @@
+---
+import { areas, train, sources } from "./data";
+interface Props { current: string; title: string; crumb: string }
+const { current, title, crumb } = Astro.props;
+const href: Record<string, string> = { today: "/explore/ops/desk/", accounts: "/explore/ops/desk/accounts/" };
+const icons: Record<string, string> = {
+  today: "M3 9.5 10 4l7 5.5V16H3z",
+  dev: "M7 6 3 10l4 4M13 6l4 4-4 4",
+  accounts: "M10 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 17c.8-3.2 3.2-5 6-5s5.2 1.8 6 5",
+  support: "M4 5h12v8H9l-4 3v-3H4z",
+  crm: "M4 4h12v12H4zM4 8h12M8 8v8",
+  business: "M4 16V9M8 16V5M12 16v-5M16 16V7",
+  marketing: "M4 8v4h3l6 4V4L7 8z",
+  engine: "M10 3v3M10 14v3M3 10h3M14 10h3M10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+};
+const stale = sources.filter((s) => s.state !== "ok").length;
+---
+<div class="dk">
+  <aside class="dk-rail">
+    <a class="dk-brand" href="/explore/ops/desk/">
+      <svg viewBox="0 0 40 40" width="26" height="26" aria-hidden="true"><circle cx="15" cy="22" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="26" cy="17" r="6" fill="currentColor"/></svg>
+      <span>Mamoru <em>ops</em></span>
+    </a>
+    <nav class="dk-areas" aria-label="Areas">
+      {areas.map((a) => {
+        const inner = (
+          <>
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d={icons[a.id]} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+            <span class="dk-al">{a.label}</span>
+            {a.count ? <span class="dk-ac mono">{a.count}</span> : <span></span>}
+            <span class={`dot ${a.state}`}></span>
+          </>
+        );
+        return href[a.id] ? (
+          <a href={href[a.id]} aria-current={a.id === current ? "page" : undefined}>{inner}</a>
+        ) : (
+          <span class="dk-off">{inner}</span>
+        );
+      })}
+    </nav>
+    <div class="dk-rail-foot mono">
+      <a class="ln" href="/explore/ops/">All directions</a>
+      <span>Settings</span>
+    </div>
+  </aside>
+
+  <div class="dk-work">
+    <div class="dk-band mono">
+      <span class="dk-env"><b>prod</b> {train.prod.sha}</span>
+      <span class="dk-env beta"><b>beta</b> {train.beta.sha} <span class="muted">+{train.betaAhead}</span></span>
+      <span class="dk-src"><span class={`dot ${stale ? "stale" : ""}`}></span>{sources.length - stale}/{sources.length} sources fresh</span>
+      <label class="dk-k">
+        <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m13.5 13.5 3.5 3.5" stroke="currentColor" stroke-width="1.6"/></svg>
+        <input type="text" placeholder="Account, SOP, ticket…" aria-label="Search" />
+        <kbd>⌘K</kbd>
+      </label>
+    </div>
+    <header class="dk-head">
+      <p class="dk-crumb mono">{crumb}</p>
+      <h1>{title}</h1>
+      <slot name="head" />
+    </header>
+    <slot />
+  </div>
+</div>
+
+<style>
+  .dk { --rw: 15.5rem; display: grid; grid-template-columns: var(--rw) minmax(0, 1fr); min-height: 100dvh; background: linear-gradient(to right, var(--paper) calc(var(--rw) - 1.5px), var(--ink) 0 var(--rw), transparent 0); }
+  .dk-rail { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 22px; padding: 22px 0; background: var(--paper); border-right: 1.5px solid var(--ink); }
+  .dk-brand { display: flex; align-items: center; gap: 10px; padding: 0 20px; text-decoration: none; font-size: 1.2rem; }
+  .dk-brand em { font-style: normal; font-family: var(--mono); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  .dk-areas { display: grid; }
+  .dk-areas a, .dk-off { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 8px; gap: 12px; align-items: center; padding: 11px 20px; text-decoration: none; font-size: 1rem; border-left: 3px solid transparent; transition: background-color .18s, color .18s; }
+  .dk-off { color: var(--muted); }
+  .dk-areas a:hover { background: rgba(217, 210, 195, .45); }
+  .dk-areas a[aria-current] { background: var(--rice); border-left-color: var(--ink); }
+  .dk-ac { font-size: 11px; color: var(--muted); }
+  .dk-rail-foot { margin-top: auto; display: grid; gap: 8px; padding: 0 20px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .dk-work { min-width: 0; padding: 0 40px 80px; }
+  .dk-band { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; min-height: 54px; padding: 10px 230px 10px 0; border-bottom: 1px solid var(--wash); font-size: 11.5px; letter-spacing: .06em; }
+  .dk-env b { display: inline-block; margin-right: 6px; padding: 2px 6px; background: var(--ink); color: var(--paper); font-weight: 400; letter-spacing: .12em; text-transform: uppercase; font-size: 10px; }
+  .dk-env.beta b { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .dk-src { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+  .dk-k { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; height: 32px; padding: 0 10px; border: 1px solid var(--hair); border-radius: 999px; color: var(--muted); }
+  .dk-k input { all: unset; width: 12rem; font-family: var(--mono); font-size: 12px; color: var(--ink); }
+  .dk-k kbd { font-family: var(--mono); font-size: 10px; padding: 1px 5px; border: 1px solid var(--hair); border-radius: 3px; }
+  .dk-head { padding: 32px 0 22px; }
+  .dk-crumb { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .dk-head h1 { margin-top: 6px; font-size: clamp(2rem, 4vw, 3rem); line-height: 1.04; letter-spacing: -.015em; }
+  @media (max-width: 1100px) {
+    .dk { --rw: 4.25rem; }
+    .dk-brand span, .dk-al, .dk-ac, .dk-rail-foot { display: none; }
+    .dk-brand { justify-content: center; padding: 0; }
+    .dk-areas a, .dk-off { grid-template-columns: 18px; justify-content: center; position: relative; padding: 13px 0; }
+    .dk-areas .dot { position: absolute; top: 9px; right: 16px; width: 6px; height: 6px; }
+    .dk-work { padding: 0 24px 80px; }
+  }
+  @media (max-width: 760px) {
+    .dk { display: block; background: none; }
+    .dk-rail { display: none; }
+    .dk-work { padding: 0 16px 120px; }
+    .dk-band { padding: 10px 0; gap: 8px 14px; font-size: 10.5px; }
+    .dk-k { margin-left: 0; width: 100%; }
+    .dk-k input { flex: 1; width: auto; min-width: 0; }
+    .dk-head { padding: 22px 0 16px; }
+  }
+</style>

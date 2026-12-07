@@ -1,0 +1,357 @@
+---
+import Shell from "../../../../components/explore-ops/Shell.astro";
+import PulseTop from "../../../../components/explore-ops/PulseTop.astro";
+import MobileNav from "../../../../components/explore-ops/MobileNav.astro";
+import { alerts, cases, train, north, stats, series, sparkPath, signed, usd, policy, derived, due, decisions } from "../../../../components/explore-ops/data";
+
+// Yield by leg (sample split of the 285.69 total)
+const legYield = [98.3, 104.1, 83.29];
+const fee = stats.feesProjected;
+
+// Flow map geometry (desktop SVG, viewBox 1160 × 420)
+const W = 1160;
+const dep = { x: 0, y: 110, w: 180, h: 180 };
+const lanes = [
+  { ...policy[0], y: 24, h: 118, state: "ok" },
+  { ...policy[1], y: 160, h: 80, state: "ok" },
+  { ...policy[2], y: 258, h: 80, state: "bad" },
+];
+const laneX = 330, laneW = 200;
+const idle = { x: 330, y: 356, w: 200, h: 54 };
+const yld = { x: 650, y: 130, w: 180, h: 140 };
+const fees = { x: 860, y: 60, w: 150, h: 122 };
+const costs = { x: 860, y: 218, w: 150, h: 112 };
+const net = { x: 1036, y: 140, w: 124, h: 120 };
+const sw = (usdv: number) => Math.max(2, (usdv / stats.deposited) * 110);
+const yw = (usdv: number) => Math.max(1.5, usdv / 9);
+const curve = (x1: number, y1: number, x2: number, y2: number) => {
+  const mx = (x1 + x2) / 2;
+  return `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
+};
+// deposit outflows stack on the right edge of the deposits node
+let cursor = dep.y + 26;
+const depOut = [...lanes.map((l) => ({ v: l.usd, ty: l.y + l.h / 2 })), { v: derived.idleUsd, ty: idle.y + idle.h / 2 }].map((o) => {
+  const w = sw(o.v);
+  const y = cursor + w / 2;
+  cursor += w + 3;
+  return { ...o, w, y };
+});
+let ycur = yld.y + 34;
+const yIn = lanes.map((l, i) => {
+  const w = yw(legYield[i]);
+  const y = ycur + w / 2;
+  ycur += w + 4;
+  return { from: l.y + l.h / 2, w, y };
+});
+const feeMonth = (stats.earned7d * 30 / 7) * (stats.feeRate / 100);
+const margin = feeMonth - stats.costsMonth;
+
+const tiles = [
+  { id: "dev", label: "Development", fig: `${train.planned}`, unit: "planned", line: `${train.byStage.beta} in beta · ${train.mismatch} mismatch`, s: series.tickets, state: "ok", sheet: "ps-dev" },
+  { id: "accounts", label: "Accounts", fig: `${derived.earning}`, unit: "earning", line: `${derived.idleAccts} waiting · 2 out of range`, s: series.deposits, state: "warn", href: "/explore/ops/pulse/accounts/" },
+  { id: "support", label: "Support", fig: `${cases.length}`, unit: "open", line: "all waiting on user · 1 closes in 1 d", s: series.support, state: "warn", sheet: "ps-support" },
+  { id: "crm", label: "CRM", fig: "9", unit: "next steps", line: "grant follow-up Tue", s: series.crm, state: "ok" },
+  { id: "business", label: "Business", fig: signed(north.vsHold7d), unit: "% vs hold", line: `${north.aboveHold} % of accounts above hold`, s: series.vsHold, state: "bad", sheet: "ps-north" },
+  { id: "marketing", label: "Marketing", fig: "0", unit: "posts 7 d", line: "v8 release note not drafted", s: series.posts, state: "stale" },
+  { id: "sources", label: "Sources", fig: "4/5", unit: "fresh", line: "marketing log stale since Thu", s: series.posts.map(() => 1), state: "stale" },
+  { id: "engine", label: "Engine", fig: `${stats.relayerRunwayDays}`, unit: "days runway", line: "2 positions out of range", s: series.runway, state: "bad", sheet: "ps-engine" },
+];
+const days = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+---
+<Shell title="Pulse · Today" dir="pulse">
+  <PulseTop current="today" />
+  <main class="pm">
+    <section class="pm-now">
+      <div class="pm-now-q">
+        <p class="lbl">Today</p>
+        <p class="pm-now-t"><span class="num">{alerts.length}</span> things need a look. <button class="pm-inline" data-opens="ps-engine">One burns now.</button></p>
+      </div>
+      <div class="pm-train" aria-label="Release train">
+        <p class="lbl">Train · {train.week}</p>
+        <ol>
+          {days.map((d, i) => <li class={i === 0 ? "now" : ""}><span class="mono">{d}</span><i></i><span class="pm-tl">{i === 0 ? "plan" : i < 3 ? "beta" : i === 3 ? "freeze" : "prod"}</span></li>)}
+        </ol>
+      </div>
+      <button class="pm-north" data-opens="ps-north">
+        <span class="lbl">North · vs hold 7 d</span>
+        <span class="pm-north-f num neg">{signed(north.vsHold7d)}<small>%</small></span>
+      </button>
+    </section>
+
+    <section class="pm-map" aria-label="Money flow">
+      <svg class="pm-svg" viewBox={`0 0 ${W} 420`} role="img" aria-labelledby="pm-map-t">
+        <title id="pm-map-t">Money flow, sample data: deposits to engine legs, yield, fees and costs</title>
+        <g class="edges">
+          {depOut.map((o, i) => (
+            <path class={i === 3 ? "e e-idle" : "e"} d={curve(dep.x + dep.w, o.y, laneX, o.ty)} stroke-width={o.w} />
+          ))}
+          {yIn.map((o) => <path class="e e-y" d={curve(laneX + laneW, o.from, yld.x, o.y)} stroke-width={o.w} />)}
+          <path class="e e-y" d={curve(yld.x + yld.w, yld.y + 50, fees.x, fees.y + fees.h / 2)} stroke-width={yw(fee)} />
+          <path class="e e-cost" d={curve(costs.x + costs.w, costs.y + costs.h / 2, net.x, net.y + 64)} stroke-width="2" />
+          <path class="e e-y" d={curve(fees.x + fees.w, fees.y + fees.h / 2, net.x, net.y + 36)} stroke-width={yw(fee)} />
+          <path class="e e-user" d={`M${yld.x + 40} ${yld.y + yld.h} V404`} stroke-width={yw(stats.earnedTotal - fee) / 2} />
+        </g>
+
+        <g class="node">
+          <rect x={dep.x + 1} y={dep.y} width={dep.w - 2} height={dep.h} />
+          <text x={dep.x + 16} y={dep.y + 28} class="t-l">DEPOSITED</text>
+          <text x={dep.x + 16} y={dep.y + 92} class="t-big">{(stats.deposited / 1000).toFixed(2)}k</text>
+          <text x={dep.x + 16} y={dep.y + 120} class="t-s">USD · {stats.accounts} accounts</text>
+          <text x={dep.x + 16} y={dep.y + 160} class="t-s">Base · policy v8</text>
+        </g>
+        {lanes.map((l) => (
+          <g class={`node ${l.state === "bad" ? "n-bad" : ""}`}>
+            <rect x={laneX} y={l.y} width={laneW} height={l.h} />
+            <text x={laneX + 14} y={l.y + 24} class="t-l">{l.key.toUpperCase()} · {l.share}%</text>
+            <text x={laneX + 14} y={l.y + 54} class="t-mid">{usd(l.usd, 0)}</text>
+            {l.h > 90 ? <text x={laneX + 14} y={l.y + 80} class="t-s">Morpho + Aave vaults</text> : null}
+            {l.state === "bad" ? <circle cx={laneX + laneW - 16} cy={l.y + 20} r="5" class="d-bad" /> : null}
+            {l.state === "bad" ? <text x={laneX + 14} y={l.y + 72} class="t-s t-alert">2 out of range · 6 h</text> : null}
+          </g>
+        ))}
+        <g class="node n-idle">
+          <rect x={idle.x} y={idle.y} width={idle.w} height={idle.h} />
+          <text x={idle.x + 14} y={idle.y + 22} class="t-l">WAITING</text>
+          <text x={idle.x + 14} y={idle.y + 42} class="t-s">{usd(derived.idleUsd, 0)} USD · {derived.idleAccts} accounts</text>
+          <circle cx={idle.x + idle.w - 16} cy={idle.y + 18} r="5" class="d-warn" />
+        </g>
+        <g class="node">
+          <rect x={yld.x} y={yld.y} width={yld.w} height={yld.h} />
+          <text x={yld.x + 14} y={yld.y + 24} class="t-l">EARNED · TOTAL</text>
+          <text x={yld.x + 14} y={yld.y + 76} class="t-big sm">{usd(stats.earnedTotal)}</text>
+          <text x={yld.x + 14} y={yld.y + 104} class="t-s">{usd(stats.earned7d)} last 7 days</text>
+        </g>
+        <text x={yld.x + 64} y={398} class="t-s">90 % stays with users</text>
+        <g class="node">
+          <rect x={fees.x} y={fees.y} width={fees.w} height={fees.h} />
+          <text x={fees.x + 12} y={fees.y + 22} class="t-l">FEES · 10 %</text>
+          <text x={fees.x + 12} y={fees.y + 56} class="t-mid">{usd(stats.feesCollected)}</text>
+          <text x={fees.x + 12} y={fees.y + 78} class="t-s">collected</text>
+          <text x={fees.x + 12} y={fees.y + 96} class="t-s">{usd(fee)} booked</text>
+          <text x={fees.x + 12} y={fees.y + 112} class="t-s">{usd(feeMonth)} / mo pace</text>
+        </g>
+        <g class="node">
+          <rect x={costs.x} y={costs.y} width={costs.w} height={costs.h} />
+          <text x={costs.x + 12} y={costs.y + 22} class="t-l">COSTS / MO</text>
+          <text x={costs.x + 12} y={costs.y + 56} class="t-mid">{usd(stats.costsMonth)}</text>
+          <text x={costs.x + 12} y={costs.y + 78} class="t-s">RPC · gas · infra</text>
+          <text x={costs.x + 12} y={costs.y + 96} class="t-s t-warn">runway {stats.relayerRunwayDays} d</text>
+          <circle cx={costs.x + costs.w - 14} cy={costs.y + 18} r="5" class="d-warn" />
+        </g>
+        <g class="node n-net">
+          <rect x={net.x} y={net.y} width={net.w} height={net.h} />
+          <text x={net.x + 12} y={net.y + 22} class="t-l">MARGIN</text>
+          <text x={net.x + 12} y={net.y + 58} class="t-mid t-alert">{signed(margin, 0)}</text>
+          <text x={net.x + 12} y={net.y + 80} class="t-s">USD / mo</text>
+          <text x={net.x + 12} y={net.y + 100} class="t-s">fees − costs</text>
+        </g>
+      </svg>
+
+      <ol class="pm-flow-m" aria-label="Money flow">
+        <li class="fm"><span class="lbl">Deposited</span><b class="num">{usd(stats.deposited, 0)}</b><span class="mono">USD · {stats.accounts} accounts · Base v8</span></li>
+        <li class="fm-legs">
+          {lanes.map((l) => (
+            <div class={l.state === "bad" ? "bad" : ""}>
+              <span class="lbl">{l.key} {l.share}%</span><b class="num">{usd(l.usd, 0)}</b>
+              {l.state === "bad" ? <span class="mono neg">2 out of range</span> : null}
+            </div>
+          ))}
+        </li>
+        <li class="fm sm"><span class="lbl"><span class="dot warn"></span> Waiting</span><b class="num">{usd(derived.idleUsd, 0)}</b><span class="mono">{derived.idleAccts} accounts</span></li>
+        <li class="fm"><span class="lbl">Earned · total</span><b class="num">{usd(stats.earnedTotal)}</b><span class="mono">{usd(stats.earned7d)} last 7 days · 90 % to users</span></li>
+        <li class="fm-legs two">
+          <div><span class="lbl">Fees 10 %</span><b class="num">{usd(stats.feesCollected)}</b><span class="mono">collected · {usd(fee)} booked</span></div>
+          <div><span class="lbl"><span class="dot warn"></span> Costs / mo</span><b class="num">{usd(stats.costsMonth)}</b><span class="mono">runway {stats.relayerRunwayDays} d</span></div>
+        </li>
+        <li class="fm"><span class="lbl">Margin</span><b class="num neg">{signed(margin, 2)}</b><span class="mono">USD / month · fee pace {usd(feeMonth)} − costs</span></li>
+      </ol>
+      <p class="pm-cap mono">Same definitions as /stats. Edge width follows money; fee and cost edges are drawn at a larger scale.</p>
+    </section>
+
+    <section class="pm-tiles" aria-label="Areas">
+      {tiles.map((t) => {
+        const body = (
+          <>
+            <span class="pm-th"><span class={`dot ${t.state}`}></span><span class="lbl b">{t.label}</span></span>
+            <span class="pm-tf"><b class="num">{t.fig}</b> <span class="mono">{t.unit}</span></span>
+            <svg class={`spark ${t.state === "bad" ? "al" : "em"}`} viewBox="0 0 200 34" preserveAspectRatio="none" aria-hidden="true"><path d={sparkPath(t.s, 200, 34)} /></svg>
+            <span class="pm-tl2">{t.line}</span>
+          </>
+        );
+        return t.href ? (
+          <a class="pm-tile" href={t.href}>{body}</a>
+        ) : t.sheet ? (
+          <button type="button" class="pm-tile" data-opens={t.sheet}>{body}</button>
+        ) : (
+          <div class="pm-tile off">{body}</div>
+        );
+      })}
+    </section>
+
+    <section class="pm-due">
+      <div>
+        <h2 class="lbl b">Due</h2>
+        <ul>{due.map((d) => <li><span class="mono">{d.when}</span>{d.what}</li>)}</ul>
+      </div>
+      <div>
+        <h2 class="lbl b">Decisions</h2>
+        <ul class="pm-dec">{decisions.map((d) => <li><span class="mono">{d.id}</span>{d.q}</li>)}</ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- drill-down sheets -->
+  <div class="sheet-wrap ps" id="ps-engine" data-sheet role="dialog" aria-modal="true" aria-label="Queue">
+    <button class="sheet-veil" data-close tabindex="-1" aria-label="Close"></button>
+    <aside class="sheet">
+      <header class="ps-h"><h2>Queue by risk</h2><button class="sheet-x" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" stroke="currentColor" stroke-width="1.5"/></svg></button></header>
+      <ul class="ps-list">
+        {alerts.map((a) => <li><span class={`dot ${a.state}`}></span><div><p>{a.title}</p><p class="mono muted">{a.sev} · {a.area} · {a.detail}</p></div></li>)}
+      </ul>
+    </aside>
+  </div>
+  <div class="sheet-wrap ps" id="ps-dev" data-sheet role="dialog" aria-modal="true" aria-label="Development">
+    <button class="sheet-veil" data-close tabindex="-1" aria-label="Close"></button>
+    <aside class="sheet">
+      <header class="ps-h"><h2>Development</h2><button class="sheet-x" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" stroke="currentColor" stroke-width="1.5"/></svg></button></header>
+      <p class="ps-p">{train.week}. Prod {train.prod.tag} ({train.prod.at}); beta {train.beta.tag}, {train.betaAhead} commits ahead.</p>
+      <ul class="ps-list">
+        {Object.entries(train.byStage).map(([k, n]) => <li><span class="mono ps-n">{n}</span><div><p>{k}</p></div></li>)}
+      </ul>
+      <p class="ps-p mono muted">Delivery p50 {train.p50} · p90 {train.p90} · {stats.openTickets} open tickets</p>
+    </aside>
+  </div>
+  <div class="sheet-wrap ps" id="ps-support" data-sheet role="dialog" aria-modal="true" aria-label="Support">
+    <button class="sheet-veil" data-close tabindex="-1" aria-label="Close"></button>
+    <aside class="sheet">
+      <header class="ps-h"><h2>Support</h2><button class="sheet-x" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" stroke="currentColor" stroke-width="1.5"/></svg></button></header>
+      <ul class="ps-list">
+        {cases.map((c) => <li><span class="dot warn"></span><div><p>{c.id} · {c.kind}</p><p class="mono muted">acct {c.acct}… · {c.closesIn} · funds {c.funds}</p></div></li>)}
+      </ul>
+      <p class="ps-p"><a class="tr-btn sm" href="/explore/ops/pulse/accounts/">Open in Accounts</a></p>
+    </aside>
+  </div>
+  <div class="sheet-wrap ps" id="ps-north" data-sheet role="dialog" aria-modal="true" aria-label="North line">
+    <button class="sheet-veil" data-close tabindex="-1" aria-label="Close"></button>
+    <aside class="sheet">
+      <header class="ps-h"><h2>North line</h2><button class="sheet-x" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" stroke="currentColor" stroke-width="1.5"/></svg></button></header>
+      <p class="ps-big num neg">{signed(north.vsHold7d)} %</p>
+      <svg class="spark al ps-spark" viewBox="0 0 400 80" preserveAspectRatio="none" aria-label="vs hold, 14 days"><path d={sparkPath(series.vsHold, 400, 80)} /></svg>
+      <p class="ps-p">Net yield vs hold over 7 days, by owner. {north.aboveHold} % of accounts above hold. Rerange bleed <span class="neg">{signed(north.bleed7d, 2)} USD</span> over {north.reranges7d} reranges. Coverage {north.coverage}.</p>
+    </aside>
+  </div>
+  <MobileNav base="/explore/ops/pulse/" current="today" variant="pulse" />
+</Shell>
+
+<style>
+  .pm { width: min(80rem, calc(100% - 32px)); margin: 0 auto; padding: 22px 0 96px; }
+  .pm-now { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 28px; align-items: end; padding-bottom: 22px; border-bottom: 1px solid var(--wash); }
+  .pm-now-t { margin-top: 6px !important; font-size: clamp(1.5rem, 2.6vw, 2.2rem); line-height: 1.15; }
+  .pm-inline { all: unset; cursor: pointer; color: var(--alert); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 6px; }
+  .pm-inline:focus-visible { outline: 2px solid var(--emerald); outline-offset: 3px; }
+  .pm-train ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); }
+  .pm-train li { display: grid; justify-items: start; gap: 4px; position: relative; }
+  .pm-train li .mono { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .pm-train i { display: block; width: 100%; height: 2px; background: var(--wash); position: relative; }
+  .pm-train i::before { content: ""; position: absolute; left: 0; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--rice); box-shadow: inset 0 0 0 1.5px var(--stone); }
+  .pm-train li.now i::before { background: var(--ink); box-shadow: none; }
+  .pm-train li.now .mono { color: var(--ink); font-weight: 700; }
+  .pm-tl { font-size: .9rem; color: var(--muted); }
+  .pm-train li.now .pm-tl { color: var(--ink); }
+  .pm-north { all: unset; cursor: pointer; display: grid; gap: 4px; justify-items: end; text-align: right; }
+  .pm-north-f { font-size: 3.2rem; line-height: 1; letter-spacing: -.02em; }
+  .pm-north-f small { font-size: 1.2rem; }
+  .pm-north:hover .pm-north-f { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; }
+  .pm-north:focus-visible { outline: 2px solid var(--emerald); outline-offset: 3px; }
+
+  .pm-map { padding: 26px 0 8px; }
+  .pm-svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .pm-svg .e { fill: none; stroke: var(--emerald); stroke-opacity: .28; stroke-linecap: butt; stroke-dasharray: 1400; stroke-dashoffset: 1400; animation: pm-draw 1.4s var(--ease) forwards; }
+  .pm-svg .e-y { stroke: #c08a3e; stroke-opacity: .5; animation-delay: .35s; }
+  .pm-svg .e-idle { stroke: var(--umber); stroke-opacity: .45; }
+  .pm-svg .e-cost { stroke: var(--alert); stroke-opacity: .6; animation-delay: .6s; }
+  .pm-svg .e-user { stroke: var(--emerald); stroke-opacity: .2; animation-delay: .5s; }
+  @keyframes pm-draw { to { stroke-dashoffset: 0; } }
+  .pm-svg .node rect { fill: var(--paper); stroke: var(--ink); stroke-width: 1.2; }
+  .pm-svg .n-bad rect { stroke: var(--alert); }
+  .pm-svg .n-idle rect { fill: var(--rice); stroke: var(--hair); stroke-dasharray: 3 3; }
+  .pm-svg .n-net rect { fill: var(--rice); }
+  .pm-svg text { fill: var(--ink); }
+  .pm-svg .t-l { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; fill: var(--muted); }
+  .pm-svg .t-big { font-family: var(--serif); font-size: 50px; letter-spacing: -.02em; }
+  .pm-svg .t-big.sm { font-size: 40px; }
+  .pm-svg .t-mid { font-family: var(--serif); font-size: 26px; }
+  .pm-svg .t-s { font-family: var(--mono); font-size: 11.5px; fill: var(--muted); }
+  .pm-svg .t-alert { fill: var(--alert); }
+  .pm-svg .t-warn { fill: var(--umber); }
+  .pm-svg .d-bad { fill: var(--alert); }
+  .pm-svg .d-warn { fill: var(--umber); }
+  .pm-cap { margin-top: 14px !important; font-size: 11px; color: var(--muted); }
+  .pm-flow-m { display: none; }
+
+  .pm-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 30px; border-top: 1px solid var(--ink); border-left: 1px solid var(--wash); }
+  .pm-tile { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 10px; align-content: start; padding: 18px 18px 20px; border-right: 1px solid var(--wash); border-bottom: 1px solid var(--wash); transition: background-color .2s var(--ease); min-width: 0; }
+  .pm-tile:hover { background: var(--paper); }
+  .pm-tile:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
+  .pm-tile.off { cursor: default; }
+  .pm-tile.off:hover { background: transparent; }
+  .pm-th { display: flex; align-items: center; gap: 8px; }
+  .pm-tf b { font-family: var(--serif); font-weight: 400; font-size: 2.4rem; line-height: 1; letter-spacing: -.015em; }
+  .pm-tf .mono { font-size: 11px; color: var(--muted); letter-spacing: .06em; }
+  .pm-tile .spark { width: 100%; height: 34px; }
+  .pm-tile .spark path { vector-effect: non-scaling-stroke; }
+  .pm-tl2 { font-size: .92rem; line-height: 1.35; color: var(--muted); }
+
+  .pm-due { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; margin-top: 34px; }
+  .pm-due h2 { padding-bottom: 8px; border-bottom: 1px solid var(--ink); }
+  .pm-due ul { list-style: none; margin: 0; padding: 0; }
+  .pm-due li { display: grid; grid-template-columns: 6.6rem minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--wash); font-size: .97rem; line-height: 1.35; }
+  .pm-dec li { grid-template-columns: 2.2rem minmax(0, 1fr); }
+  .pm-due .mono { font-size: 11px; padding-top: 3px; color: var(--muted); }
+
+  .ps .sheet { padding: 0 26px 32px; }
+  .ps-h { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 18px 0 14px; background: var(--paper); border-bottom: 1px solid var(--wash); }
+  .ps-h h2 { font-size: 1.6rem; }
+  .ps-list { list-style: none; margin: 0; padding: 0; }
+  .ps-list li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--wash); }
+  .ps-list p:first-child { font-size: 1.05rem; line-height: 1.3; }
+  .ps-list .mono { margin-top: 3px; font-size: 11.5px; line-height: 1.5; }
+  .ps-n { font-size: 1.1rem; }
+  .ps-p { margin-top: 16px !important; font-size: 1rem; line-height: 1.5; }
+  .ps-big { margin-top: 18px !important; font-size: 3.6rem; line-height: 1; }
+  .ps-spark { width: 100%; height: 80px; margin-top: 14px; }
+  .ps-spark path { vector-effect: non-scaling-stroke; }
+
+  @media (max-width: 1000px) {
+    .pm-now { grid-template-columns: 1fr auto; }
+    .pm-train { grid-column: 1 / -1; grid-row: 2; }
+    .pm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    .pm { padding: 16px 0 120px; }
+    .pm-now { gap: 18px; }
+    .pm-north-f { font-size: 2.4rem; }
+    .pm-svg { display: none; }
+    .pm-flow-m { display: grid; gap: 0; list-style: none; margin: 0; padding: 0; position: relative; }
+    .pm-flow-m > li { position: relative; padding: 12px 14px; border: 1px solid var(--ink); background: var(--paper); margin-bottom: 22px; }
+    .pm-flow-m > li:not(:last-child)::after { content: ""; position: absolute; left: 50%; bottom: -23px; width: 2px; height: 22px; background: var(--emerald); opacity: .45; }
+    .pm-flow-m .lbl { display: flex; align-items: center; gap: 6px; font-size: 10px; }
+    .pm-flow-m b { display: block; font-family: var(--serif); font-weight: 400; font-size: 1.9rem; line-height: 1.1; margin-top: 2px; }
+    .pm-flow-m .mono { font-size: 10.5px; color: var(--muted); }
+    .pm-flow-m .fm.sm { background: var(--rice); border: 1px dashed var(--hair); }
+    .pm-flow-m .fm.sm b { font-size: 1.3rem; }
+    .fm-legs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: 0 !important; }
+    .fm-legs.two { grid-template-columns: 1fr 1fr; }
+    .fm-legs > div { padding: 10px 10px; border-left: 1px solid var(--wash); min-width: 0; }
+    .fm-legs > div:first-child { border-left: 0; }
+    .fm-legs b { font-size: 1.25rem !important; }
+    .fm-legs .bad b { color: var(--alert); }
+    .pm-tiles { grid-template-columns: 1fr 1fr; }
+    .pm-tile { padding: 14px 12px 16px; }
+    .pm-tf b { font-size: 1.9rem; }
+    .pm-tl2 { font-size: .82rem; }
+    .pm-due { grid-template-columns: 1fr; gap: 26px; }
+    .ps .sheet { padding: 0 16px 28px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .pm-svg .e { animation: none; stroke-dashoffset: 0; } }
+</style>

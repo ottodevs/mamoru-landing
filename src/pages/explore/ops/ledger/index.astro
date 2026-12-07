@@ -1,0 +1,199 @@
+---
+import Shell from "../../../../components/explore-ops/Shell.astro";
+import LedgerMast from "../../../../components/explore-ops/LedgerMast.astro";
+import MobileNav from "../../../../components/explore-ops/MobileNav.astro";
+import { alerts, areas, due, decisions, sources, train, north, stats, cases, series, sparkPath, signed, derived } from "../../../../components/explore-ops/data";
+
+const [lead, ...rest] = alerts;
+const index: Record<string, string> = {
+  today: `${alerts.length} items need a look, ${alerts.filter((a) => a.sev === "p0").length} of them now`,
+  dev: `${train.planned} planned, ${train.added} added, ${train.byStage.beta} in beta`,
+  accounts: `${derived.earning} earning, ${derived.idleAccts} waiting, ${derived.signedUp} no deposit`,
+  support: `${cases.length} open, all waiting on the user`,
+  crm: "9 contacts with a next step this week",
+  business: `fees collected ${stats.feesCollected.toFixed(2)} of ${stats.feesProjected.toFixed(2)} USD booked`,
+  marketing: "v8 release note not drafted",
+  engine: `2 positions out of range, relayer runway ${stats.relayerRunwayDays} d`,
+};
+---
+<Shell title="Ledger · Today" dir="ledger">
+  <LedgerMast current="today" />
+  <main class="lg">
+    <section class="lg-lead">
+      <p class="lg-sev mono"><span class="dot bad"></span>Engine · {lead.age}</p>
+      <h1>{lead.title}</h1>
+      <p class="lg-deck">{lead.detail}. Both sit in the Balanced leg (USDC/cbBTC); the bleed shows below in the north line.</p>
+      <ol class="lg-alerts">
+        {rest.map((a) => (
+          <li>
+            <span class={`dot ${a.state}`}></span>
+            <div>
+              <p class="lg-at">{a.title}</p>
+              <p class="lg-ad mono">{a.area} · {a.detail}</p>
+            </div>
+            <span class="mono lg-age">{a.age}</span>
+          </li>
+        ))}
+      </ol>
+      <h2 class="lg-h2b">Waiting on users</h2>
+      <ul class="lg-due lg-cases">
+        {cases.map((c) => (
+          <li><span class="mono">{c.id}</span><span><a class="ln" href="/explore/ops/ledger/accounts/">{c.kind}</a> <span class="mono muted lg-cs">acct {c.acct}… · {c.closesIn}</span></span></li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="lg-col lg-train">
+      <h2>The train</h2>
+      <p class="lg-sub mono">{train.week}</p>
+      <ol class="lg-stops">
+        {train.stages.map((s) => (
+          <li class={s.state}>
+            <span class="lg-stop-d mono">{s.day}</span>
+            <span class="lg-stop-l">{s.label}</span>
+            <span class="mono lg-stop-s">{s.state === "now" ? "today" : ""}</span>
+          </li>
+        ))}
+      </ol>
+      <table class="lg-rel mono">
+        <tbody>
+          <tr><th>Prod</th><td>{train.prod.tag}</td><td>{train.prod.at}</td></tr>
+          <tr><th>Beta</th><td>{train.beta.tag}</td><td>{train.beta.at}</td></tr>
+        </tbody>
+      </table>
+      <p class="lg-p">Beta runs <b class="num">{train.betaAhead}</b> commits ahead of prod. Of {train.planned} tickets planned this Monday, {train.byStage.prod} is already in prod, {train.byStage.beta} in beta, {train.byStage.main} on main and {train.byStage.branch} still in a branch. Two disagree with Forgejo.</p>
+      <p class="lg-p muted mono lg-small">Delivery p50 {train.p50} · p90 {train.p90} · {stats.openTickets} open tickets</p>
+    </section>
+
+    <section class="lg-col lg-north">
+      <h2>North line</h2>
+      <p class="lg-sub mono">Net yield vs hold, 7 days, by owner</p>
+      <p class="lg-big num neg">{signed(north.vsHold7d)}<span> %</span></p>
+      <svg class="spark al lg-spark" viewBox="0 0 220 44" width="220" height="44" aria-label="vs hold, last 14 days"><path d={sparkPath(series.vsHold, 220, 44)} /></svg>
+      <p class="lg-p">{north.aboveHold} % of accounts are above hold. Rerange bleed <span class="neg num">{signed(north.bleed7d, 2)} USD</span> over {north.reranges7d} reranges. Coverage {north.coverage}.</p>
+      <p class="lg-p lg-small mono muted">Deposits, earnings and APR are public: <a class="ln" href="https://app.mamoru.lol/stats">/stats</a></p>
+
+      <h2 class="lg-h2b">Due</h2>
+      <ul class="lg-due">
+        {due.map((d) => (
+          <li><span class="mono">{d.when}</span><span>{d.what}</span></li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="lg-col lg-dec">
+      <h2>Open decisions</h2>
+      <ul class="lg-decs">
+        {decisions.map((d) => (
+          <li><span class="mono">{d.id}</span><span>{d.q}</span></li>
+        ))}
+      </ul>
+      <h2 class="lg-h2b">Sources</h2>
+      <ul class="lg-src mono">
+        {sources.map((s) => (
+          <li><span class={`dot ${s.state}`}></span><span>{s.name}</span><span class="lg-dots"></span><span>{s.as}</span></li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="lg-index">
+      <h2>In this issue</h2>
+      <ol>
+        {areas.map((a) => (
+          <li>
+            {a.id === "accounts" || a.id === "today" ? (
+              <a href={a.id === "accounts" ? "/explore/ops/ledger/accounts/" : "/explore/ops/ledger/"}>{a.label}</a>
+            ) : (
+              <span>{a.label}</span>
+            )}
+            <span class="lg-dots"></span>
+            <span class="lg-ix">{index[a.id]}</span>
+            <span class={`dot ${a.state}`}></span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  </main>
+  <MobileNav base="/explore/ops/ledger/" current="today" variant="ledger" />
+</Shell>
+
+<style>
+  .lg { width: min(78rem, calc(100% - 32px)); margin: 0 auto; padding: 28px 0 96px; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 0; }
+  .lg > section { padding: 0 26px; border-left: 1px solid var(--wash); }
+  .lg > section:first-child { padding-left: 0; border-left: 0; }
+  .lg-lead { grid-row: span 2; }
+  .lg-dec { grid-column: 2 / 4; display: grid; grid-template-columns: 1fr 1fr; column-gap: 26px; align-content: start; margin-top: 28px; padding-top: 22px !important; border-top: 1px solid var(--ink); }
+  .lg-dec > .lg-h2b { margin-top: 0; }
+  .lg-dec h2:first-child { grid-column: 1; }
+  .lg-dec .lg-decs { grid-column: 1; grid-row: 2; }
+  .lg-dec .lg-h2b { grid-column: 2; grid-row: 1; }
+  .lg-dec .lg-src { grid-column: 2; grid-row: 2; }
+  .lg h2 { font-size: 1.35rem; line-height: 1.15; padding-bottom: 8px; border-bottom: 1px solid var(--ink); }
+  .lg-h2b { margin-top: 30px; }
+  .lg-sub { margin-top: 8px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .lg-sev { display: flex; align-items: center; gap: 8px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--alert); }
+  .lg-lead h1 { margin-top: 12px; font-size: clamp(2rem, 4vw, 3.3rem); line-height: 1.04; letter-spacing: -.015em; }
+  .lg-deck { margin-top: 14px; font-size: 1.15rem; line-height: 1.5; max-width: 34rem; color: var(--ink); }
+  .lg-alerts { list-style: none; margin: 26px 0 0; padding: 0; border-top: 1px solid var(--ink); }
+  .lg-alerts li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 14px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--wash); }
+  .lg-alerts .dot { transform: translateY(-2px); }
+  .lg-at { font-size: 1.08rem; line-height: 1.3; }
+  .lg-ad { margin-top: 4px; font-size: 11.5px; line-height: 1.5; letter-spacing: .02em; color: var(--muted); }
+  .lg-age { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .lg-stops { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--wash); border-bottom: 1px solid var(--wash); }
+  .lg-stops li { display: grid; gap: 2px; padding: 10px 6px 10px 0; position: relative; }
+  .lg-stops li + li { padding-left: 8px; border-left: 1px solid var(--wash); }
+  .lg-stop-d { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .lg-stop-l { font-size: 1.05rem; }
+  .lg-stop-s { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--emerald); min-height: 1em; }
+  .lg-stops li.now .lg-stop-l { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
+  .lg-stops li.next .lg-stop-l { color: var(--muted); }
+  .lg-rel { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 11.5px; }
+  .lg-rel th { text-align: left; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; padding: 5px 0; width: 3.6rem; }
+  .lg-rel td { padding: 5px 0; }
+  .lg-rel td:last-child { text-align: right; color: var(--muted); }
+  .lg-p { margin-top: 14px !important; font-size: .98rem; line-height: 1.55; }
+  .lg-small { font-size: 11px; letter-spacing: .03em; }
+  .lg-big { margin-top: 10px !important; font-size: 4.2rem; line-height: 1; letter-spacing: -.02em; }
+  .lg-big span { font-size: 1.6rem; }
+  .lg-spark { margin-top: 8px; width: 100%; max-width: 220px; height: 44px; }
+  .lg-due, .lg-decs { list-style: none; margin: 8px 0 0; padding: 0; }
+  .lg-due li, .lg-decs li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--wash); font-size: .95rem; line-height: 1.35; }
+  .lg-decs li { grid-template-columns: 2rem minmax(0, 1fr); }
+  .lg-due .mono, .lg-decs .mono { font-size: 11px; padding-top: 3px; color: var(--muted); }
+  .lg-cases li { grid-template-columns: 4.6rem minmax(0, 1fr); }
+  .lg-cs { display: block; margin-top: 2px; font-size: 11px; }
+  .lg-src { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; }
+  .lg-src li { display: grid; grid-template-columns: 8px auto 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--wash); }
+  .lg-dots { border-bottom: 1px dotted var(--stone); height: 0; align-self: end; margin-bottom: 5px; }
+  .lg-index { grid-column: 1 / -1; margin-top: 44px; padding: 0 !important; border-left: 0 !important; }
+  .lg-index h2 { border-bottom: 3px double var(--ink); }
+  .lg-index ol { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 52px; }
+  .lg-index li { break-inside: avoid; display: grid; grid-template-columns: auto minmax(1rem, 1fr) auto 8px; gap: 10px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--wash); }
+  .lg-index li > a, .lg-index li > span:first-child { font-size: 1.15rem; }
+  .lg-index li > span:first-child { color: var(--muted); }
+  .lg-index a { text-decoration: none; border-bottom: 1px solid var(--wash); }
+  .lg-index a:hover { color: var(--emerald); border-color: currentColor; }
+  .lg-ix { font-size: .9rem; color: var(--muted); text-align: right; max-width: 22rem; }
+  @media (max-width: 1100px) {
+    .lg { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .lg-lead { grid-row: auto; grid-column: 1 / -1; padding: 0 0 30px !important; margin-bottom: 26px; border-bottom: 1px solid var(--ink); }
+    .lg-train { padding-left: 0 !important; border-left: 0 !important; }
+    .lg-dec { grid-column: 1 / -1; padding-left: 0 !important; border-left: 0 !important; }
+  }
+  @media (max-width: 760px) {
+    .lg { display: block; padding: 20px 0 120px; }
+    .lg > section { padding: 0 !important; border-left: 0 !important; margin-top: 34px; }
+    .lg > section:first-child { margin-top: 0; }
+    .lg-dec { display: block; border-top: 0; padding-top: 0 !important; }
+    .lg-dec .lg-h2b { margin-top: 30px; }
+    .lg-index ol { columns: 1; }
+    .lg-index li { grid-template-columns: minmax(0, 1fr) 8px; gap: 2px 10px; }
+    .lg-index li > :first-child { grid-column: 1; }
+    .lg-ix { grid-column: 1; grid-row: 2; text-align: left; }
+    .lg-index li .dot { grid-column: 2; grid-row: 1; }
+    .lg-index .lg-dots { display: none; }
+    .lg-ix { font-size: .82rem; }
+    .lg-big { font-size: 3.4rem; }
+  }
+</style>

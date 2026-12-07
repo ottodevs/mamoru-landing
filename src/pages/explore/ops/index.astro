@@ -1,0 +1,94 @@
+---
+import Shell from "../../../components/explore-ops/Shell.astro";
+import { sparkPath, series } from "../../../components/explore-ops/data";
+
+const directions = [
+  {
+    key: "A",
+    name: "Ledger",
+    href: "/explore/ops/ledger/",
+    deep: "/explore/ops/ledger/accounts/",
+    line: "The business as a morning paper. Columns, serif figures, everything typeset as lists. Calm and dense: you read it top to bottom.",
+    spark: series.tickets,
+  },
+  {
+    key: "B",
+    name: "Desk",
+    href: "/explore/ops/desk/",
+    deep: "/explore/ops/desk/accounts/",
+    line: "A workspace of areas. A rail on the left, each area a sheet with status strips. The closest to a product of its own.",
+    spark: series.support,
+  },
+  {
+    key: "C",
+    name: "Pulse map",
+    href: "/explore/ops/pulse/",
+    deep: "/explore/ops/pulse/accounts/",
+    line: "Visual first. Money drawn as a flow, areas as tiles with a trace and a state dot, details in sheets that rise over the map.",
+    spark: series.deposits,
+  },
+];
+---
+<Shell title="Directions" dir="hub">
+  <main class="hub">
+    <header class="hub-head">
+      <svg class="hub-mark" viewBox="0 0 40 40" aria-hidden="true"><circle cx="15" cy="22" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="26" cy="17" r="6" fill="currentColor"/></svg>
+      <h1>The ops cockpit, three ways</h1>
+      <p class="hub-lede">
+        Public money figures now live in the app's <span class="mono">/stats</span>. <span class="mono">/ops</span> becomes the place where Ot and Rowan run the product and the business by area: Today, Development, Accounts, Support, CRM, Business, Marketing, Engine.
+        These are three early directions with the same sample content: a <em>Today</em> screen and the <em>Accounts</em> module with its support drawer.
+        Nothing here is live. Pin a comment on anything you like, dislike or miss.
+      </p>
+    </header>
+
+    <ol class="hub-list">
+      {directions.map((d) => (
+        <li class="hub-row">
+          <span class="hub-key">{d.key}</span>
+          <div class="hub-body">
+            <h2><a class="ln" href={d.href}>{d.name}</a></h2>
+            <p>{d.line}</p>
+            <p class="hub-links mono">
+              <a class="ln" href={d.href}>Today</a>
+              <a class="ln" href={d.deep}>Accounts + support drawer</a>
+            </p>
+          </div>
+          <svg class="spark hub-spark" viewBox="0 0 120 36" width="120" height="36" aria-hidden="true"><path d={sparkPath(d.spark, 120, 36)} /></svg>
+          <a class="tr-btn hub-go" href={d.href} aria-label={`Open ${d.name}`}>Open
+            <svg class="ic" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7h8M7.5 3.5 11 7l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+          </a>
+        </li>
+      ))}
+    </ol>
+
+    <footer class="hub-foot mono">
+      Sample data shaped on the figures of 4 Dec 2026 (75 accounts, policy v8 on Base). Account ids are placeholders. Phone views are part of the brief: try them at 390 px.
+    </footer>
+  </main>
+</Shell>
+
+<style>
+  .hub { width: min(56rem, calc(100% - 32px)); margin: 0 auto; padding: 72px 0 96px; }
+  .hub-head { display: grid; gap: 20px; padding-bottom: 36px; border-bottom: 1.5px solid var(--ink); }
+  .hub-mark { width: 40px; height: 40px; color: var(--ink); }
+  .hub h1 { font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.02; letter-spacing: -.015em; }
+  .hub-lede { max-width: 40rem; font-size: 1.08rem; line-height: 1.55; }
+  .hub-lede .mono { font-size: .92em; }
+  .hub-list { list-style: none; margin: 0; padding: 0; }
+  .hub-row { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 120px auto; gap: 28px; align-items: center; padding: 30px 0; border-bottom: 1px solid var(--wash); }
+  .hub-key { font-family: var(--serif); font-size: 2.6rem; line-height: 1; color: var(--stone); }
+  .hub-body { display: grid; gap: 8px; }
+  .hub-body h2 { font-size: 1.75rem; line-height: 1.1; }
+  .hub-body h2 a { text-decoration: none; }
+  .hub-body h2 a:hover { color: var(--emerald); }
+  .hub-body p { max-width: 34rem; color: var(--ink); }
+  .hub-links { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 4px; font-size: 12px; letter-spacing: .06em; }
+  .hub-foot { margin-top: 32px; max-width: 40rem; font-size: 11.5px; line-height: 1.6; letter-spacing: .03em; color: var(--muted); }
+  @media (max-width: 760px) {
+    .hub { padding: 48px 0 88px; }
+    .hub-row { grid-template-columns: 2.2rem minmax(0, 1fr); gap: 14px 16px; align-items: start; }
+    .hub-key { font-size: 2rem; }
+    .hub-spark { display: none; }
+    .hub-go { grid-column: 2; justify-self: start; }
+  }
+</style>

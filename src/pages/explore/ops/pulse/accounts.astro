@@ -1,0 +1,170 @@
+---
+import Shell from "../../../../components/explore-ops/Shell.astro";
+import PulseTop from "../../../../components/explore-ops/PulseTop.astro";
+import MobileNav from "../../../../components/explore-ops/MobileNav.astro";
+import AccountDrawer from "../../../../components/explore-ops/AccountDrawer.astro";
+import { accounts, allBalances, cases, derived, stats, usd, signed } from "../../../../components/explore-ops/data";
+
+// 75 accounts as a field of stones: area follows balance, sorted largest first, 15 × 5 grid.
+const cell = 56;
+const maxUsd = Math.max(...allBalances.map((a) => a.usd));
+const detail = new Map(accounts.map((a) => [a.id, a]));
+const sops = new Set(cases.map((c) => c.acct));
+const sorted = [...allBalances].sort((a, b) => b.usd - a.usd);
+const stones = sorted.map((a, i) => {
+  const d = detail.get(a.id);
+  const tags: string[] = [];
+  if (d?.vsHold7d != null && d.vsHold7d < 0) tags.push("below");
+  if (d && d.bleed7d < 0) tags.push("bleed");
+  if (a.state === "idle" || a.state === "waiting") tags.push("idle");
+  if (sops.has(a.id)) tags.push("case");
+  const r = a.usd === 0 ? 4 : 5 + Math.sqrt(a.usd / maxUsd) * 21;
+  return { ...a, i, r, tags: tags.join(" "), sop: sops.has(a.id), d };
+});
+const fields = [15, 7].map((cols) => ({
+  cols,
+  h: Math.ceil(stones.length / cols) * cell,
+  pos: stones.map((s) => ({ cx: (s.i % cols) * cell + cell / 2, cy: Math.floor(s.i / cols) * cell + cell / 2 })),
+}));
+const filters: [string, string][] = [
+  ["all", "All 75"],
+  ["below", "Below hold"],
+  ["bleed", "Rerange bleed"],
+  ["idle", "Money waiting"],
+  ["case", "Open case"],
+];
+---
+<Shell title="Pulse · Accounts" dir="pulse">
+  <PulseTop current="accounts" />
+  <main class="pa">
+    <header class="pa-head">
+      <h1>Accounts</h1>
+      <p class="pa-sum"><span class="num">{stats.accounts}</span> stones, one per account. Size is balance. <span class="pos">{derived.earning} earning</span>, <span class="warnc">{derived.idleAccts} waiting</span>, {derived.signedUp} without a deposit, <span class="neg">2 out of range</span>.</p>
+    </header>
+
+    <div class="pa-seg mono" role="group" aria-label="Highlight" data-target="#pa-field">
+      {filters.map(([k, l], i) => <button type="button" data-seg={k} aria-pressed={i === 0 ? "true" : "false"}>{l}</button>)}
+    </div>
+
+    <div class="pa-field" id="pa-field" data-filter="all">
+      {fields.map((f) => (
+      <svg class={f.cols === 15 ? "pa-wide" : "pa-narrow"} viewBox={`0 0 ${f.cols * cell} ${f.h}`} role="group" aria-label="Accounts by balance">
+        {stones.map((s) => { const { cx, cy } = f.pos[s.i]; return (
+          <g class={`st ${s.state} ${s.tags} ${s.d?.inRange === false ? "out" : ""}`} data-opens="pa-drawer" data-mark tabindex="0" role="button" aria-label={`acct ${s.id}, ${usd(s.usd)} USD, ${s.state}`} style={`--i:${s.i}`}>
+            <circle class="hit" cx={cx} cy={cy} r={cell / 2 - 1} />
+            <circle class="body" cx={cx} cy={cy} r={s.r} />
+            {s.sop ? <circle class="ring" cx={cx} cy={cy} r={s.r + 4} /> : null}
+            <title>acct {s.id}… · {usd(s.usd)} USD · {s.state}</title>
+          </g>
+        ); })}
+      </svg>
+      ))}
+      <ul class="pa-key mono">
+        <li><i class="k earning"></i>Earning</li>
+        <li><i class="k waiting"></i>Waiting</li>
+        <li><i class="k signed-up"></i>No deposit</li>
+        <li><i class="k out"></i>Out of range</li>
+        <li><i class="k ring"></i>Open case</li>
+      </ul>
+    </div>
+
+    <section class="pa-cases">
+      <h2 class="lbl b">Open cases · all waiting on the user</h2>
+      <div class="pa-cgrid">
+        {cases.map((c) => {
+          const a = allBalances.find((b) => b.id === c.acct);
+          return (
+            <button type="button" class="pa-case" data-opens="pa-drawer">
+              <span class="mono pa-cid">{c.id}</span>
+              <span class="pa-ck">{c.kind}</span>
+              <span class="mono pa-cm">acct {c.acct}… · {a ? usd(a.usd) : "—"} USD</span>
+              <span class="pa-clock"><i style={`--p:${c.left === null ? 0.9 : 1 - c.left / 7}`}></i></span>
+              <span class="mono pa-cm">{c.closesIn}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+
+    <section class="pa-top">
+      <h2 class="lbl b">Largest twelve</h2>
+      <ol>
+        {accounts.map((a) => (
+          <li>
+            <button type="button" data-opens="pa-drawer">
+              <span class="mono">acct {a.id}…</span>
+              <span class="num">{usd(a.usd)}</span>
+              <span class={`num ${a.vsHold7d === null ? "muted" : a.vsHold7d < 0 ? "neg" : "pos"}`}>{a.vsHold7d === null ? "—" : `${signed(a.vsHold7d)} %`}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </section>
+  </main>
+  <AccountDrawer id="pa-drawer" variant="pulse" />
+  <MobileNav base="/explore/ops/pulse/" current="accounts" variant="pulse" />
+</Shell>
+
+<style>
+  .pa { width: min(80rem, calc(100% - 32px)); margin: 0 auto; padding: 26px 0 96px; }
+  .pa-head h1 { font-size: clamp(2.2rem, 4.5vw, 3.4rem); line-height: 1.02; letter-spacing: -.015em; }
+  .pa-sum { margin-top: 10px !important; max-width: 46rem; font-size: 1.12rem; line-height: 1.5; }
+  .warnc { color: var(--umber); }
+  .pa-seg { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+  .pa-seg button { all: unset; cursor: pointer; height: 30px; padding: 0 12px; display: inline-flex; align-items: center; border: 1px solid var(--hair); border-radius: 999px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; transition: background-color .18s, color .18s, border-color .18s; }
+  .pa-seg button:hover { border-color: var(--ink); }
+  .pa-seg button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .pa-seg button:focus-visible { outline: 2px solid var(--emerald); outline-offset: 2px; }
+  .pa-field { margin-top: 18px; padding: 18px; background: var(--paper); border: 1px solid var(--wash); }
+  .pa-field svg { display: block; width: 100%; height: auto; }
+  .pa-field .pa-narrow { display: none; }
+  .st { cursor: pointer; outline: none; }
+  .st .hit { fill: transparent; }
+  .st .body { fill: var(--emerald); transition: opacity .25s var(--ease), transform .3s var(--ease); transform-box: fill-box; transform-origin: center; animation: pa-in .6s var(--ease) both; animation-delay: calc(var(--i) * 12ms); }
+  .st.idle .body, .st.waiting .body { fill: var(--umber); }
+  .st.signed-up .body { fill: none; stroke: var(--stone); stroke-width: 1.5; }
+  .st.out .body { fill: var(--alert); }
+  .st .ring { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 3; }
+  .st:hover .body, .st:focus-visible .body, .st[aria-current] .body { transform: scale(1.12); }
+  .st:focus-visible .hit, .st[aria-current] .hit { stroke: var(--ink); stroke-width: 1; }
+  @keyframes pa-in { from { transform: scale(.2); opacity: 0; } }
+  .pa-field[data-filter="below"] .st:not(.below) .body,
+  .pa-field[data-filter="bleed"] .st:not(.bleed) .body,
+  .pa-field[data-filter="idle"] .st:not(.idle) .body,
+  .pa-field[data-filter="case"] .st:not(.case) .body { opacity: .12; }
+  .pa-key { list-style: none; margin: 14px 0 0; padding: 12px 0 0; display: flex; flex-wrap: wrap; gap: 6px 20px; border-top: 1px solid var(--wash); font-size: 11px; letter-spacing: .06em; color: var(--muted); }
+  .pa-key li { display: inline-flex; align-items: center; gap: 7px; }
+  .k { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--emerald); }
+  .k.waiting { background: var(--umber); }
+  .k.signed-up { background: none; box-shadow: inset 0 0 0 1.5px var(--stone); }
+  .k.out { background: var(--alert); }
+  .k.ring { background: none; border: 1.5px dashed var(--ink); }
+  .pa-cases, .pa-top { margin-top: 34px; }
+  .pa-cases h2, .pa-top h2 { padding-bottom: 8px; border-bottom: 1px solid var(--ink); }
+  .pa-cgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-left: 1px solid var(--wash); }
+  .pa-case { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 16px; border-right: 1px solid var(--wash); border-bottom: 1px solid var(--wash); transition: background-color .2s; min-width: 0; }
+  .pa-case:hover { background: var(--paper); }
+  .pa-case:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
+  .pa-cid { font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+  .pa-ck { font-size: 1.1rem; line-height: 1.25; }
+  .pa-cm { font-size: 11px; color: var(--muted); }
+  .pa-clock { display: block; height: 4px; margin-top: 6px; background: var(--wash); }
+  .pa-clock i { display: block; height: 100%; width: calc(var(--p) * 100%); background: var(--ink); }
+  .pa-top ol { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 40px; }
+  .pa-top li { break-inside: avoid; border-bottom: 1px solid var(--wash); }
+  .pa-top button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto 4.5rem; gap: 14px; width: 100%; padding: 10px 0; align-items: baseline; }
+  .pa-top button:hover .mono { color: var(--emerald); }
+  .pa-top button:focus-visible { outline: 2px solid var(--emerald); outline-offset: 2px; }
+  .pa-top .mono { font-size: 12.5px; }
+  .pa-top .num { text-align: right; }
+  @media (max-width: 1000px) { .pa-cgrid { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 760px) {
+    .pa { padding: 18px 0 120px; }
+    .pa-sum { font-size: 1rem; }
+    .pa-field { padding: 10px; }
+    .pa-field .pa-wide { display: none; }
+    .pa-field .pa-narrow { display: block; }
+    .pa-top ol { columns: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) { .st .body { animation: none; } }
+</style>
