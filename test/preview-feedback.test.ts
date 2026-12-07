@@ -732,12 +732,12 @@ describe("round 2 hardening", () => {
   test("the script builds the branch with an empty environment and uploads from main with --assets", async () => {
     const src = await Bun.file("scripts/preview-alias.sh").text();
     expect(src).toContain('--ro-bind /nix/store /nix/store --ro-bind /etc /etc');
-    expect(src).toContain('jail nonet bun run build');
-    expect(src).toContain('jail net bun install --frozen-lockfile --ignore-scripts');
+    expect(src).toContain('jail nonet "$wt" bun run build');
+    expect(src).toContain('jail net "$inst" bun install --frozen-lockfile --ignore-scripts');
     expect(src).toContain('dist/ contains symlinks');
-    expect(src).toContain('--bind "$wt" "$wt" --bind "$tmp/home" "$tmp/home"');
+    expect(src).toContain('--bind "$dir" "$dir" --bind "$tmp/home" "$tmp/home"');
     expect(src).toContain('-p MemoryMax=4G -p TasksMax=1024');
-    expect(src).toContain('package-manager config is not allowed');
+    expect(src).toContain('must be a regular file in the branch');
     expect(src).toContain('--assets "$out"');
     expect(src).toContain("changed during the branch build");
     expect(src).toContain("--ignore-scripts");
