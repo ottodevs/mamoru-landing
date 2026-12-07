@@ -35,6 +35,9 @@ LOOPS_TRANSACTIONAL_ID = "cmuhwutct03ex0j0g4gniv28r"
 # the fallback fetch URL when the service binding below is unavailable (e.g.
 # local `wrangler dev`) and as the <base href> origin for staged assets.
 STAGING_BASE_URL = "https://mamoru-lol-staging.ottodevs.workers.dev"
+# Pull request aliases live on their own Worker (env `previews` below): <alias>-mamoru-lol-previews.<account>.workers.dev.
+# Prod holds PREVIEWS_PROXY_SECRET (wrangler secret put, never in git) next to STAGING_PROXY_SECRET.
+PREVIEWS_BASE_URL = "https://mamoru-lol-previews.ottodevs.workers.dev"
 
 # Address list. Keys are hashes. Values stay in this account.
 [[kv_namespaces]]
@@ -83,8 +86,6 @@ service = "mamoru-lol-staging"
 [env.staging]
 name = "mamoru-lol-staging"
 workers_dev = true
-# Preview aliases (scripts/preview-alias.sh, otto/mamoru-astro#66) are served on <alias>-mamoru-lol-staging.<account>.workers.dev.
-preview_urls = true
 routes = []
 # Deliberately empty: no service bindings, no KV. See note above.
 services = []
@@ -108,3 +109,32 @@ run_worker_first = true
 DEPLOY_CHANNEL = "staging"
 SHOW_EMAIL_FORM = "false"
 
+# --- Preview aliases (otto/mamoru-astro#66) ---------------------------------
+# Pull request branches are uploaded as versions of THIS Worker, never of
+# mamoru-lol-staging, with `scripts/preview-alias.sh <alias>` (coordinator only).
+# A branch's code can read every secret and binding of the Worker it runs on, so
+# this one has none: no bindings of any kind, no cron, workers.dev only, its own
+# PREVIEWS_PROXY_SECRET (`wrangler secret put PREVIEWS_PROXY_SECRET --env previews`;
+# prod holds the same value). A leaked previews secret exposes other preview builds,
+# never staging or prod. DEPLOY_CHANNEL "staging" gives it the same self-gate.
+[env.previews]
+name = "mamoru-lol-previews"
+workers_dev = true
+preview_urls = true
+routes = []
+services = []
+kv_namespaces = []
+d1_databases = []
+
+[env.previews.triggers]
+crons = []
+
+[env.previews.assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "404-page"
+run_worker_first = true
+
+[env.previews.vars]
+DEPLOY_CHANNEL = "staging"
+SHOW_EMAIL_FORM = "false"
