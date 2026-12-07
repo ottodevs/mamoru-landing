@@ -369,7 +369,7 @@ export const OVERLAY_JS = String.raw`(function () {
     var c = el("div", "card");
     c.appendChild(el("h3", "", "Note " + (i + 1) + " - " + n.category));
     c.appendChild(el("div", "", n.body));
-    c.appendChild(el("div", "meta", n.author + " - " + (n.createdAt || "").slice(0, 16).replace("T", " ") + " - " + n.status + (n.ticketRef ? " (" + n.ticketRef + ")" : "")));
+    c.appendChild(el("div", "meta", (n.createdAt || "").slice(0, 16).replace("T", " ") + " - " + n.status + (n.ticketRef ? " (" + n.ticketRef + ")" : "")));
     var row = el("div", "row");
     row.appendChild(el("span", "sp", ""));
     var close = el("button", "btn", "Close"); close.type = "button";
@@ -455,7 +455,7 @@ export const OVERLAY_JS = String.raw`(function () {
   window.addEventListener("load", function () { setTimeout(renderPins, 300); });
 
   document.documentElement.appendChild(host);
-  send({ type: "hello", sha: cfg.sha || "", deployedAt: cfg.deployedAt || "", path: cfg.inner });
+  send({ type: "hello", sha: cfg.sha || "", deployedAt: cfg.deployedAt || "", path: cfg.inner + (cfg.search || "") });
   load();
 })();
 `;
