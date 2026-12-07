@@ -551,3 +551,18 @@ describe("feedback API", () => {
     expect(html).toContain('href="/ops/preview/open"');
   });
 });
+
+describe("shell iframe hardening", () => {
+  test("the preview iframe is sandboxed without same-origin, whatever it navigates to", async () => {
+    const { renderShell } = await import("../src/preview-shell");
+    const html = renderShell({ alias: "v8-review", csrf: "c", rest: "/", search: "", nonce: "n" });
+    const tag = /<iframe id="pv"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(tag).toContain('sandbox="allow-scripts allow-forms allow-popups allow-modals"');
+    expect(tag).not.toContain("allow-same-origin");
+  });
+  test("navigate only loads same-origin paths under the frame prefix", async () => {
+    const { SHELL_JS } = await import("../src/preview-shell");
+    expect(SHELL_JS).toContain('target.pathname.indexOf(cfg.framePrefix + "/") !== 0');
+    expect(SHELL_JS).toContain("/%2e/i.test(m.path)");
+  });
+});
