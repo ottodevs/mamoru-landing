@@ -113,6 +113,8 @@ import { DEFAULT_CAP_USDC, parseCapInput, usdc } from "./account-cap-model";
 import { appendCapOverride, CapConflict, CapOutcomeUnknown, CapTableMissing, newestOverrideOf, resolveAccountKey } from "./account-caps-store";
 import { checkCapConfirmToken, issueCapConfirmToken } from "./account-caps-confirm";
 import { archiveTarget } from "./archive";
+import { CSRF_REFUSED, feedbackSection, handleCreate, handleExport, handleList, handleStatus, listFeedback } from "./preview-feedback";
+import { OVERLAY_JS, OVERLAY_PATH } from "./preview-overlay";
 import { archiveBar, archiveSection } from "./ops-archive";
 import { handleLabAsk, handleLabCatalog, handleLabCreateJob, handleLabJobStatus, handleLabRun, handleLabRuns, handleLabThread, handleLabThreads, labSection } from "./ops-lab";
 import { handleLabRunner } from "./lab-runner";
@@ -404,7 +406,7 @@ function withNotice(view: SectionView, text: string, tone: "plain" | "bad" = "pl
 }
 
 /** Sections a stranger is sent to Google from, and returned to after signing in. */
-const SECTION_PATHS = new Set(["/ops", "/ops/yield", "/ops/accounts", "/ops/accounts/owners", "/ops/engine", "/ops/costs", "/ops/more", "/ops/mails", "/ops/infra", "/ops/experiments", "/ops/settings", "/ops/functions", "/ops/archive", "/ops/lab", "/ops/money", "/ops/money/funding", "/ops/money/registry", "/ops/engine/settings", "/ops/engine/functions"]);
+const SECTION_PATHS = new Set(["/ops", "/ops/yield", "/ops/accounts", "/ops/accounts/owners", "/ops/engine", "/ops/costs", "/ops/more", "/ops/mails", "/ops/infra", "/ops/experiments", "/ops/settings", "/ops/functions", "/ops/archive", "/ops/preview-feedback", "/ops/lab", "/ops/money", "/ops/money/funding", "/ops/money/registry", "/ops/engine/settings", "/ops/engine/functions"]);
 
 /**
  * otto/mamoru-astro#35: Engine (Status, Settings, Functions) and Money (Costs, Funding) replaced five sections.
@@ -627,7 +629,19 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
   }
 
   if (isPreviewPath(url.pathname) && (request.method === "GET" || request.method === "HEAD")) {
-    return proxyPreview(request, env, url);
+    return proxyPreview(request, env, url, { csrf: session.csrf });
+  }
+
+  // The feedback overlay script: static, no secret in it (the CSRF token rides on the injected tag), same gate as the rest.
+  if (url.pathname === OVERLAY_PATH && request.method === "GET") {
+    return new Response(OVERLAY_JS, {
+      headers: {
+        "content-type": "application/javascript; charset=utf-8",
+        "cache-control": "no-store",
+        "x-robots-tag": "noindex, nofollow",
+        "x-content-type-options": "nosniff",
+      },
+    });
   }
 
   if (archived && archived.kind !== "list") {
@@ -1070,6 +1084,34 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
     } catch {
       return respond({ section: "settings", title: "Engine settings", html: noticeHtml(`${outcome.text} (The page could not be read; reload it.)`, { tone: outcome.tone }), status: outcome.status });
     }
+  }
+
+  // ---- Preview feedback (otto/mamoru-astro#66): notes pinned to staged previews, behind this same gate ----
+  const fields = (): Record<string, string> => {
+    const out: Record<string, string> = {};
+    if (form) for (const [k, v] of form.entries()) if (typeof v === "string") out[k] = v;
+    return out;
+  };
+  if (sectionPath === "/ops/preview-feedback" && request.method === "GET") {
+    return flashed(feedbackSection(env.MAMORU_DB ? await listFeedback(env.MAMORU_DB) : null, session.csrf));
+  }
+  if (sectionPath === "/ops/feedback" && request.method === "GET") {
+    return handleList(env.MAMORU_DB, url.searchParams.get("alias") ?? "", url.searchParams.get("path") ?? "");
+  }
+  if (url.pathname === "/ops/feedback/export.json" && request.method === "GET") {
+    return handleExport(env.MAMORU_DB);
+  }
+  if (sectionPath === "/ops/feedback" && request.method === "POST") {
+    if (!csrfOk) return CSRF_REFUSED();
+    return handleCreate(env.MAMORU_DB, session.email, fields());
+  }
+  const statusMatch = /^\/ops\/feedback\/([^/]+)\/status$/.exec(url.pathname);
+  if (statusMatch && request.method === "POST") {
+    if (!csrfOk) return CSRF_REFUSED();
+    const f = fields();
+    const res = await handleStatus(env.MAMORU_DB, statusMatch[1] ?? "", f);
+    if (f.back === "1" && res.ok) return new Response(null, { status: 303, headers: { location: "/ops/preview-feedback", "cache-control": "no-store" } });
+    return res;
   }
 
   if (sectionPath === "/ops/archive" && request.method === "GET") {
