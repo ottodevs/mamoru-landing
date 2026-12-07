@@ -23,6 +23,16 @@
  *   - A fixed "STAGING preview · <sha> · <deployed at>" banner is appended
  *     to <body> via HTMLRewriter.
  *
+ * `/ops/preview/@<alias>/<path>` targets a disposable wrangler preview alias
+ * of the staging Worker instead of the `staging` branch's deployment
+ * (`https://<alias>-mamoru-lol-staging.<account>.workers.dev`, derived from
+ * STAGING_BASE_URL), so a pull request branch can be looked at without
+ * touching `staging`. The staging secret travels the same way; the alias
+ * version is the same Worker, so its secrets and self-gate are identical.
+ * HTML under /ops/preview also gets the feedback overlay (preview-overlay.ts,
+ * otto/mamoru-astro#66), loaded from this Worker by an absolute URL because
+ * <base> would otherwise point a relative one at staging.
+ *
  * Trade-off from the <base> approach: asset requests (css/js/fonts/images)
  * go directly to the staging workers.dev origin and do not carry the
  * secret, so the staging Worker's self-gate exempts plain static-asset
@@ -32,7 +42,8 @@
  * rendered page at all still requires the prod Google session.
  */
 
-import { sameSecret } from "./text";
+import { OVERLAY_PATH } from "./preview-overlay";
+import { esc, sameSecret } from "./text";
 
 export const STAGING_PROXY_HEADER = "x-mamoru-staging-secret";
 const SHA_HEADER = "x-mamoru-staging-sha";
@@ -114,11 +125,48 @@ export interface ProxyEnv {
   STAGING_BASE_URL?: string;
 }
 
-async function fetchStaging(env: ProxyEnv, path: string, method: string): Promise<Response | null> {
+export const PREVIEW_ALIAS_RE = /^[a-z0-9-]{1,40}$/;
+
+export interface PreviewTarget {
+  /** `staging` for the plain /ops/preview, else the wrangler preview alias. */
+  alias: string;
+  /** Path inside the staged site, always starting with "/", no query. */
+  inner: string;
+}
+
+/** `/ops/preview/@pr-66/open` -> { alias: "pr-66", inner: "/open" }. A malformed alias is null (the caller answers 404). */
+export function parsePreviewTarget(pathname: string): PreviewTarget | null {
+  const rest = pathname.slice(PREVIEW_PREFIX.length) || "/";
+  if (rest.startsWith("/@")) {
+    const slash = rest.indexOf("/", 2);
+    const alias = rest.slice(2, slash < 0 ? undefined : slash);
+    if (!PREVIEW_ALIAS_RE.test(alias)) return null;
+    return { alias, inner: slash < 0 ? "/" : rest.slice(slash) };
+  }
+  return { alias: "staging", inner: rest };
+}
+
+/** Origin of a preview alias of the staging Worker: `https://<alias>-<staging host>`. Null without a usable https base. */
+export function aliasOrigin(baseUrl: string | undefined, alias: string): string | null {
+  if (!baseUrl || !PREVIEW_ALIAS_RE.test(alias)) return null;
+  try {
+    const u = new URL(baseUrl);
+    if (u.protocol !== "https:") return null;
+    return `https://${alias}-${u.host}`;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchStaging(env: ProxyEnv, path: string, method: string, alias = "staging"): Promise<Response | null> {
   const secret = env.STAGING_PROXY_SECRET;
   if (!secret) return null;
   const headers = new Headers({ [STAGING_PROXY_HEADER]: secret });
   const init = { method, headers } as RequestInit;
+  if (alias !== "staging") {
+    const origin = aliasOrigin(env.STAGING_BASE_URL, alias);
+    return origin ? fetch(new URL(path, `${origin}/`).toString(), init) : null;
+  }
   if (env.STAGING) {
     return env.STAGING.fetch(new URL(path, "https://staging.internal/").toString(), init);
   }
@@ -151,6 +199,16 @@ function injectBanner(label: string) {
   };
 }
 
+function injectOverlay(origin: string, cfg: { csrf: string; alias: string; sha: string; inner: string }) {
+  return {
+    element(el: { append: (content: string, opts: { html: boolean }) => void }) {
+      el.append(`<script defer src="${esc(origin)}${OVERLAY_PATH}" data-cfg="${esc(JSON.stringify(cfg))}"></script>`, {
+        html: true,
+      });
+    },
+  };
+}
+
 function unavailable(): Response {
   return new Response("The staging preview is not configured.", {
     status: 503,
@@ -167,9 +225,15 @@ function unavailable(): Response {
  * to the staging Worker. Call only after the same checks `/ops` itself uses
  * (session + isAllowed) have passed.
  */
-export async function proxyPreview(request: Request, env: ProxyEnv, url: URL): Promise<Response> {
-  const inner = (url.pathname.slice(PREVIEW_PREFIX.length) || "/") + url.search;
-  const upstream = await fetchStaging(env, inner, request.method);
+export async function proxyPreview(
+  request: Request,
+  env: ProxyEnv,
+  url: URL,
+  overlay?: { csrf: string },
+): Promise<Response> {
+  const target = parsePreviewTarget(url.pathname);
+  if (!target) return new Response("Not found.", { status: 404, headers: { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" } });
+  const upstream = await fetchStaging(env, target.inner + url.search, request.method, target.alias);
   if (!upstream) return unavailable();
 
   const headers = new Headers(upstream.headers);
@@ -190,11 +254,20 @@ export async function proxyPreview(request: Request, env: ProxyEnv, url: URL): P
     return new Response(null, { status: upstream.status, headers });
   }
 
-  const sha = (upstream.headers.get(SHA_HEADER) || "unknown").slice(0, 12);
+  const fullSha = upstream.headers.get(SHA_HEADER) || "unknown";
+  const sha = fullSha.slice(0, 12);
   const deployedAt = upstream.headers.get(DEPLOYED_HEADER) || "unknown";
-  const base = env.STAGING_BASE_URL || env.STAGING_URL || "/";
-  return new HTMLRewriter()
+  const stagingBase = env.STAGING_BASE_URL || env.STAGING_URL || "/";
+  const base = (target.alias !== "staging" && aliasOrigin(env.STAGING_BASE_URL, target.alias)) || stagingBase;
+  const label = target.alias === "staging" ? "STAGING preview" : `PREVIEW ${esc(target.alias)}`;
+  const rewriter = new HTMLRewriter()
     .on("head", injectBase(base))
-    .on("body", injectBanner(`STAGING preview &middot; ${sha} &middot; ${deployedAt}`))
-    .transform(new Response(upstream.body, { status: upstream.status, headers }));
+    .on("body", injectBanner(`${label} &middot; ${esc(sha)} &middot; ${esc(deployedAt)}`));
+  if (overlay) {
+    rewriter.on(
+      "body",
+      injectOverlay(url.origin, { csrf: overlay.csrf, alias: target.alias, sha: fullSha === "unknown" ? "" : fullSha.slice(0, 40), inner: target.inner }),
+    );
+  }
+  return rewriter.transform(new Response(upstream.body, { status: upstream.status, headers }));
 }
