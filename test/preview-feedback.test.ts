@@ -1,17 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { openSession, sealSession } from "../src/ops";
-import { OVERLAY_JS, OVERLAY_PATH } from "../src/preview-overlay";
+import { OVERLAY_JS } from "../src/preview-overlay";
+import { RATE_MAX as SHELL_RATE_MAX, RATE_WINDOW_MS as SHELL_WINDOW, SHELL_PURE_JS, SHELL_JS } from "../src/preview-shell";
 import {
   parseFeedback,
   parseRect,
   parseViewport,
   previewHref,
+  RATE_MAX,
   validAlias,
   validPath,
   validSelector,
   type FeedbackRow,
 } from "../src/preview-feedback";
-import { aliasOrigin, parsePreviewTarget, STAGING_PROXY_HEADER } from "../src/staging-preview";
+import { aliasOrigin, FRAME_CSP, FRAME_PREFIX, normalizeInner, parsePreviewTarget, RESERVED_ALIASES, STAGING_PROXY_HEADER } from "../src/staging-preview";
 import worker, { type Env } from "../src/worker";
 import type { D1Db } from "../src/d1-infra";
 
@@ -27,6 +29,11 @@ function fakeDb(opts: { broken?: boolean } = {}) {
           return stmt;
         },
         async first() {
+          if (opts.broken) throw new Error("no such table");
+          if (sql.includes("COUNT(*)")) {
+            const [author, since] = args as string[];
+            return { n: rows.filter((r) => r.author === author && r.created_at > since).length };
+          }
           return null;
         },
         async all() {
@@ -91,6 +98,8 @@ function env(db?: D1Db): Env {
     STAGING: stagingFetcher("shh"),
     STAGING_PROXY_SECRET: "shh",
     STAGING_BASE_URL: "https://mamoru-lol-staging.ottodevs.workers.dev",
+    PREVIEWS_BASE_URL: "https://mamoru-lol-previews.ottodevs.workers.dev",
+    PREVIEWS_PROXY_SECRET: "prev-secret",
     MAMORU_DB: db,
   };
 }
@@ -163,80 +172,278 @@ describe("preview alias routing", () => {
     expect(parsePreviewTarget("/ops/preview/open")).toEqual({ alias: "staging", inner: "/open" });
     expect(parsePreviewTarget("/ops/preview/@pr-66")).toEqual({ alias: "pr-66", inner: "/" });
     expect(parsePreviewTarget("/ops/preview/@pr-66/a/b")).toEqual({ alias: "pr-66", inner: "/a/b" });
+    expect(parsePreviewTarget("/ops/preview-frame/@pr-66/a", FRAME_PREFIX)).toEqual({ alias: "pr-66", inner: "/a" });
     expect(parsePreviewTarget("/ops/preview/@Bad!/x")).toBeNull();
     expect(parsePreviewTarget("/ops/preview/@/x")).toBeNull();
   });
-  test("alias origin comes from the staging host", () => {
-    expect(aliasOrigin("https://mamoru-lol-staging.ottodevs.workers.dev", "pr-66")).toBe(
-      "https://pr-66-mamoru-lol-staging.ottodevs.workers.dev",
+  test("reserved aliases are refused everywhere", () => {
+    for (const name of ["staging", "main", "prod", "previews", "www"]) {
+      expect(RESERVED_ALIASES.has(name)).toBe(true);
+      expect(parsePreviewTarget(`/ops/preview/@${name}/x`)).toBeNull();
+      expect(aliasOrigin("https://mamoru-lol-previews.ottodevs.workers.dev", name)).toBeNull();
+    }
+    expect(validAlias("staging")).toBe(true); // a note on the plain preview
+    expect(validAlias("main")).toBe(false);
+    expect(validAlias("www")).toBe(false);
+  });
+  test("the preview script refuses reserved aliases", async () => {
+    const proc = Bun.spawnSync(["bash", "scripts/preview-alias.sh", "previews"], { stderr: "pipe" });
+    expect(proc.exitCode).toBe(2);
+    expect(proc.stderr.toString()).toContain("reserved");
+    const bad = Bun.spawnSync(["bash", "scripts/preview-alias.sh", "Bad_Name"], { stderr: "pipe" });
+    expect(bad.exitCode).toBe(2);
+  });
+  test("alias origin comes from the previews host", () => {
+    expect(aliasOrigin("https://mamoru-lol-previews.ottodevs.workers.dev", "pr-66")).toBe(
+      "https://pr-66-mamoru-lol-previews.ottodevs.workers.dev",
     );
     expect(aliasOrigin(undefined, "pr-66")).toBeNull();
     expect(aliasOrigin("http://insecure.example", "pr-66")).toBeNull();
     expect(aliasOrigin("https://x.example", "../evil")).toBeNull();
   });
-  test("an alias fetch goes to the alias origin with the staging secret and its base href", async () => {
-    const seen: { url: string; secret: string | null }[] = [];
+  test("inner paths are normalised to one leading slash and cannot name another host", () => {
+    expect(normalizeInner("//evil.com/x")).toBe("/evil.com/x");
+    expect(normalizeInner("///a//b")).toBe("/a/b");
+    expect(normalizeInner("/\\evil.com")).toBeNull();
+    expect(normalizeInner("/a\nb")).toBeNull();
+    expect(parsePreviewTarget("/ops/preview/@a//evil.com/x")).toEqual({ alias: "a", inner: "/evil.com/x" });
+  });
+
+  async function frameFetchUrls(path: string): Promise<string[]> {
+    const seen: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push(new Request(input, init).url);
+      return new Response("<html><head></head><body>x</body></html>", { headers: { "content-type": "text/html" } });
+    }) as typeof fetch;
+    const staging = stagingFetcher("shh");
+    const inner = staging.fetch.bind(staging);
+    try {
+      const { cookie } = await login();
+      const e = env();
+      e.STAGING = { fetch: async (u: RequestInfo | URL, i?: RequestInit) => { seen.push(String(u)); return inner(u, i); } } as unknown as Fetcher;
+      await worker.fetch(new Request(`https://mamoru.lol${path}`, { headers: { cookie } }), e);
+    } finally {
+      globalThis.fetch = real;
+    }
+    return seen;
+  }
+  test("hostile paths resolve to the alias host only", async () => {
+    for (const path of ["/ops/preview-frame/@a//evil.com/x", "/ops/preview-frame/@a/%2F%2Fevil.com/x", "/ops/preview-frame/@a///evil.com"]) {
+      const seen = await frameFetchUrls(path);
+      expect(seen.length).toBe(1);
+      expect(new URL(seen[0]!).host).toBe("a-mamoru-lol-previews.ottodevs.workers.dev");
+    }
+  });
+  test("hostile paths on the plain staging channel stay on the staging origin; an encoded backslash cannot change the host", async () => {
+    for (const path of ["/ops/preview-frame//evil.com/x", "/ops/preview-frame///evil.com"]) {
+      const seen = await frameFetchUrls(path);
+      expect(seen.length).toBe(1);
+      expect(new URL(seen[0]!).host).toBe("staging.internal");
+    }
+    const seen = await frameFetchUrls("/ops/preview-frame/%5Cevil.com");
+    expect(new URL(seen[0]!).host).toBe("staging.internal");
+  });
+  test("an alias fetch goes to the previews origin with the previews secret (never the staging one)", async () => {
+    const seen: { url: string; secret: string | null; redirect: string }[] = [];
     const real = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const req = new Request(input, init);
-      seen.push({ url: req.url, secret: req.headers.get(STAGING_PROXY_HEADER) });
+      seen.push({ url: req.url, secret: req.headers.get(STAGING_PROXY_HEADER), redirect: req.redirect });
       return new Response("<html><head></head><body>alias page</body></html>", { headers: { "content-type": "text/html" } });
     }) as typeof fetch;
     try {
       const { cookie } = await login();
-      const res = await worker.fetch(new Request("https://mamoru.lol/ops/preview/@pr-66/open?x=1", { headers: { cookie } }), env());
+      const res = await worker.fetch(new Request("https://mamoru.lol/ops/preview-frame/@pr-66/open?x=1", { headers: { cookie } }), env());
       const html = await res.text();
       expect(res.status).toBe(200);
-      expect(seen[0]).toEqual({ url: "https://pr-66-mamoru-lol-staging.ottodevs.workers.dev/open?x=1", secret: "shh" });
-      expect(html).toContain('<base href="https://pr-66-mamoru-lol-staging.ottodevs.workers.dev">');
-      expect(html).toContain("PREVIEW pr-66");
+      expect(seen[0]).toEqual({ url: "https://pr-66-mamoru-lol-previews.ottodevs.workers.dev/open?x=1", secret: "prev-secret", redirect: "manual" });
+      expect(html).toContain('<base href="https://pr-66-mamoru-lol-previews.ottodevs.workers.dev">');
     } finally {
       globalThis.fetch = real;
     }
   });
-  test("a malformed alias is a 404, a stranger is sent to Google", async () => {
+  test("without the previews secret or base an alias is 503, never the staging secret", async () => {
     const { cookie } = await login();
-    const bad = await worker.fetch(new Request("https://mamoru.lol/ops/preview/@Bad!/x", { headers: { cookie } }), env());
+    const e = env();
+    delete e.PREVIEWS_PROXY_SECRET;
+    const res = await worker.fetch(new Request("https://mamoru.lol/ops/preview-frame/@pr-66/", { headers: { cookie } }), e);
+    expect(res.status).toBe(503);
+  });
+  test("a malformed alias is a 404, a stranger gets nothing from the frame and Google from the shell", async () => {
+    const { cookie } = await login();
+    const bad = await worker.fetch(new Request("https://mamoru.lol/ops/preview-frame/@Bad!/x", { headers: { cookie } }), env());
     expect(bad.status).toBe(404);
-    const anon = await worker.fetch(new Request("https://mamoru.lol/ops/preview/@pr-66/x"), env());
-    expect(anon.status).toBe(302);
+    const badShell = await worker.fetch(new Request("https://mamoru.lol/ops/preview/@main/x", { headers: { cookie } }), env());
+    expect(badShell.status).toBe(404);
+    const anonShell = await worker.fetch(new Request("https://mamoru.lol/ops/preview/@pr-66/x"), env());
+    expect(anonShell.status).toBe(302);
+    const anonFrame = await worker.fetch(new Request("https://mamoru.lol/ops/preview-frame/@pr-66/x"), env());
+    expect(anonFrame.status).toBe(404);
   });
 });
 
-describe("overlay injection", () => {
-  test("HTML gets the overlay script with an absolute same-origin URL and the session csrf, once", async () => {
+describe("redirects are never followed", () => {
+  async function viaRedirect(location: string, alias = "") {
+    const calls: { url: string; redirect: string }[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      calls.push({ url: req.url, redirect: req.redirect });
+      return new Response(null, { status: 302, headers: { location } });
+    }) as typeof fetch;
+    try {
+      const { cookie } = await login();
+      const e = env();
+      e.STAGING = {
+        fetch: async (u: RequestInfo | URL, i?: RequestInit) => {
+          calls.push({ url: String(u), redirect: String((i as RequestInit).redirect) });
+          return new Response(null, { status: 302, headers: { location } });
+        },
+      } as unknown as Fetcher;
+      const path = alias ? `/ops/preview-frame/@${alias}/start` : "/ops/preview-frame/start";
+      return { res: await worker.fetch(new Request(`https://mamoru.lol${path}`, { headers: { cookie } }), e), calls };
+    } finally {
+      globalThis.fetch = real;
+    }
+  }
+  test("a cross-origin Location is a 502 and nothing else is fetched", async () => {
+    for (const alias of ["", "pr-66"]) {
+      const { res, calls } = await viaRedirect("https://evil.example/steal", alias);
+      expect(res.status).toBe(502);
+      expect(res.headers.get("location")).toBeNull();
+      expect(calls.length).toBe(1);
+      expect(calls[0]!.redirect).toBe("manual");
+    }
+  });
+  test("a same-origin Location becomes a frame path", async () => {
+    const a = await viaRedirect("/open?x=1", "pr-66");
+    expect(a.res.status).toBe(302);
+    expect(a.res.headers.get("location")).toBe("/ops/preview-frame/@pr-66/open?x=1");
+    const b = await viaRedirect("https://pr-66-mamoru-lol-previews.ottodevs.workers.dev//other", "pr-66");
+    expect(b.res.headers.get("location")).toBe("/ops/preview-frame/@pr-66/other");
+    const c = await viaRedirect("/open");
+    expect(c.res.headers.get("location")).toBe("/ops/preview-frame/open");
+  });
+});
+
+describe("the sandboxed frame and the trusted shell", () => {
+  test("frame HTML is sandboxed without same-origin or top navigation, and carries no CSRF", async () => {
     const { cookie, csrf } = await login();
-    const res = await worker.fetch(new Request("https://mamoru.lol/ops/preview/open", { headers: { cookie } }), env());
+    const res = await worker.fetch(new Request("https://mamoru.lol/ops/preview-frame/open", { headers: { cookie } }), env());
+    const csp = res.headers.get("content-security-policy") ?? "";
+    expect(csp).toBe(FRAME_CSP);
+    expect(csp).toContain("sandbox allow-scripts allow-forms allow-popups allow-modals");
+    expect(csp).not.toContain("allow-same-origin");
+    expect(csp).not.toContain("allow-top-navigation");
     const html = await res.text();
-    expect(html).toContain(`src="https://mamoru.lol${OVERLAY_PATH}"`);
-    expect(html.split(OVERLAY_PATH).length - 1).toBe(1);
-    const m = /data-cfg="([^"]*)"/.exec(html);
+    expect(html).not.toContain(csrf);
+    expect(html).not.toContain("csrf");
+    const m = /<script data-cfg="([^"]*)"/.exec(html);
     const cfg = JSON.parse(m![1]!.replaceAll("&quot;", '"').replaceAll("&amp;", "&"));
-    expect(cfg).toEqual({ csrf, alias: "staging", sha: "abc1234567890def", inner: "/open" });
+    expect(cfg).toEqual({ alias: "staging", sha: "abc1234567890def", deployedAt: "", inner: "/open" });
+    expect(html.split("data-mamoru-feedback").length - 1).toBeGreaterThan(0);
+    expect(html).not.toContain("/ops/feedback/overlay.js");
   });
-  test("non-HTML assets are not touched", async () => {
+  test("non-HTML in the frame gets the sandbox header too", async () => {
     const { cookie } = await login();
-    const res = await worker.fetch(new Request("https://mamoru.lol/ops/preview/_astro/site.css", { headers: { cookie } }), env());
-    expect(await res.text()).toBe(".x{}");
+    const res = await worker.fetch(new Request("https://mamoru.lol/ops/preview-frame/_astro/site.css", { headers: { cookie } }), env());
+    expect(res.headers.get("content-security-policy")).toBe(FRAME_CSP);
   });
-  test("the staging Worker itself never serves or injects the overlay", async () => {
-    const stagingEnv: Env = { ...env(), DEPLOY_CHANNEL: "staging" };
-    const res = await worker.fetch(new Request("https://mamoru-lol-staging.ottodevs.workers.dev" + OVERLAY_PATH), stagingEnv);
+  test("the old gated overlay script URL is gone", async () => {
+    const { cookie } = await login();
+    const res = await worker.fetch(new Request("https://mamoru.lol/ops/feedback/overlay.js", { headers: { cookie } }), env());
     expect(res.status).not.toBe(200);
-    expect(await res.text()).not.toContain("data-cfg");
   });
-  test("the script is served only to a session, and stays free of secrets and template placeholders", async () => {
-    const anon = await worker.fetch(new Request("https://mamoru.lol" + OVERLAY_PATH), env());
-    expect(anon.status).not.toBe(200);
-    const { cookie } = await login();
-    const res = await worker.fetch(new Request("https://mamoru.lol" + OVERLAY_PATH, { headers: { cookie } }), env());
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("javascript");
-    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    const js = await res.text();
-    expect(js).toBe(OVERLAY_JS);
-    expect(js).not.toMatch(/@[a-z0-9._-]+\.[a-z]|csrf":\s*"/);
-    expect(() => new Function(js)).not.toThrow();
+  test("the shell holds the CSRF token, frames the sandboxed page and restricts what it may load", async () => {
+    const { cookie, csrf } = await login();
+    const res = await worker.fetch(new Request("https://mamoru.lol/ops/preview/@pr-66/open", { headers: { cookie } }), env());
+    const html = await res.text();
+    expect(html).toContain('src="/ops/preview-frame/@pr-66/open"');
+    expect(html).toContain(csrf);
+    const csp = res.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("frame-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toMatch(/script-src 'nonce-[^']+'/);
+    expect(html).toContain("PREVIEW pr-66");
+  });
+  test("the staging Worker itself never serves the shell or the frame as a preview", async () => {
+    const stagingEnv: Env = { ...env(), DEPLOY_CHANNEL: "staging" };
+    const res = await worker.fetch(new Request("https://mamoru-lol-staging.ottodevs.workers.dev/ops/preview-frame/"), stagingEnv);
+    expect(res.status).toBe(403);
+  });
+  test("the previews Worker gates on its own secret, not the staging one", async () => {
+    const previews: Env = { ASSETS: env().ASSETS, DEPLOY_CHANNEL: "staging", PREVIEWS_PROXY_SECRET: "prev-secret", GIT_SHA: "x" };
+    const ok = await worker.fetch(new Request("https://pr-mamoru-lol-previews.x.workers.dev/", { headers: { [STAGING_PROXY_HEADER]: "prev-secret" } }), previews);
+    expect(ok.status).toBe(200);
+    const wrong = await worker.fetch(new Request("https://pr-mamoru-lol-previews.x.workers.dev/", { headers: { [STAGING_PROXY_HEADER]: "shh" } }), previews);
+    expect(wrong.status).toBe(403);
+  });
+  test("static assets from staging answer CORS for the opaque frame", async () => {
+    const stagingEnv: Env = { ASSETS: env().ASSETS, DEPLOY_CHANNEL: "staging", STAGING_PROXY_SECRET: "shh" };
+    const res = await worker.fetch(new Request("https://mamoru-lol-staging.ottodevs.workers.dev/fonts/a.woff2"), stagingEnv);
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    const doc = await worker.fetch(new Request("https://mamoru-lol-staging.ottodevs.workers.dev/", { headers: { [STAGING_PROXY_HEADER]: "shh" } }), stagingEnv);
+    expect(doc.headers.get("access-control-allow-origin")).toBeNull();
+  });
+  test("the overlay is inline-safe, secret-free and speaks postMessage only", () => {
+    expect(OVERLAY_JS).not.toContain("</script");
+    expect(OVERLAY_JS).not.toMatch(/\bfetch\(/);
+    expect(OVERLAY_JS).not.toMatch(/csrf/i);
+    expect(OVERLAY_JS).toContain("parent.postMessage");
+    expect(() => new Function(OVERLAY_JS)).not.toThrow();
+    expect(() => new Function(SHELL_PURE_JS + SHELL_JS)).not.toThrow();
+  });
+
+  // The pure half of the shell script, evaluated as the browser would.
+  const MFB = new Function(`${SHELL_PURE_JS}; return MFB;`)() as {
+    validate(m: unknown): unknown;
+    accept(ev: unknown, frame: unknown): unknown;
+    allow(stamps: number[], now: number, max: number, win: number): boolean;
+  };
+  const note = {
+    path: "/open",
+    selector: "main > h1",
+    snippet: "x",
+    rect: { x: 1, y: 2, w: 3, h: 4, mode: "box" },
+    viewport: { w: 390, h: 800, dpr: 2, scrollY: 0 },
+    category: "copy",
+    body: "hello",
+  };
+  const create = { mfb: 1, type: "create", id: "1", note };
+  test("the shell accepts only messages whose source is its own iframe", () => {
+    const frame = {};
+    expect(MFB.accept({ source: frame, data: create }, frame)).toEqual(create);
+    expect(MFB.accept({ source: {}, data: create }, frame)).toBeNull();
+    expect(MFB.accept({ source: null, data: create }, frame)).toBeNull();
+    expect(MFB.accept({ source: frame, data: create }, null)).toBeNull();
+  });
+  test("the shell drops messages with a bad schema or out-of-bounds values", () => {
+    const bad = (patch: Record<string, unknown>) => MFB.validate({ ...create, note: { ...note, ...patch } });
+    expect(MFB.validate({ ...create, mfb: 2 })).toBeNull();
+    expect(MFB.validate({ mfb: 1, type: "evil" })).toBeNull();
+    expect(MFB.validate("str")).toBeNull();
+    expect(bad({ category: "rant" })).toBeNull();
+    expect(bad({ body: "   " })).toBeNull();
+    expect(bad({ body: "x".repeat(2001) })).toBeNull();
+    expect(bad({ path: "//evil.com" })).toBeNull();
+    expect(bad({ path: "/a\\b" })).toBeNull();
+    expect(bad({ selector: "a{b}" })).toBeNull();
+    expect(bad({ rect: { x: "1", y: 2, w: 3, h: 4 } })).toBeNull();
+    expect(bad({ rect: { x: 1, y: 2, w: -3, h: 4 } })).toBeNull();
+    expect(bad({ viewport: { w: 0, h: 800, dpr: 2, scrollY: 0 } })).toBeNull();
+    expect(MFB.validate({ mfb: 1, type: "navigate", path: "//evil.com" })).toBeNull();
+    expect(MFB.validate({ mfb: 1, type: "navigate", path: "/ok?x=1" })).not.toBeNull();
+    expect(MFB.validate({ mfb: 1, type: "hello", sha: "a b", deployedAt: "", path: "/" })).toBeNull();
+    expect(MFB.validate({ mfb: 1, type: "hello", sha: undefined, deployedAt: "", path: "/" })).toBeNull();
+    expect(MFB.validate({ mfb: 1, type: "hello", sha: "abc", deployedAt: "2026-12-07T00:00:00Z", path: "/" })).not.toBeNull();
+  });
+  test("the shell caps note creation per window", () => {
+    const stamps: number[] = [];
+    let t = 1_000;
+    for (let i = 0; i < SHELL_RATE_MAX; i++) expect(MFB.allow(stamps, t++, SHELL_RATE_MAX, SHELL_WINDOW)).toBe(true);
+    expect(MFB.allow(stamps, t, SHELL_RATE_MAX, SHELL_WINDOW)).toBe(false);
+    expect(MFB.allow(stamps, t + SHELL_WINDOW + 5, SHELL_RATE_MAX, SHELL_WINDOW)).toBe(true);
   });
 });
 
@@ -306,6 +513,23 @@ describe("feedback API", () => {
     expect(ok.status).toBe(200);
     expect(rows[0]!.status).toBe("ticketed");
     expect(rows[0]!.ticket_ref).toBe("otto/mamoru-astro#70");
+  });
+  test("the API caps notes per author per window", async () => {
+    const { db, rows } = fakeDb();
+    const { cookie, csrf } = await login();
+    for (let i = 0; i < RATE_MAX; i++) {
+      expect((await worker.fetch(post("/ops/feedback", cookie, { ...GOOD, csrf }), env(db))).status).toBe(201);
+    }
+    const over = await worker.fetch(post("/ops/feedback", cookie, { ...GOOD, csrf }), env(db));
+    expect(over.status).toBe(429);
+    expect(rows.length).toBe(RATE_MAX);
+  });
+  test("a note for a reserved alias is refused", async () => {
+    const { db, rows } = fakeDb();
+    const { cookie, csrf } = await login();
+    const res = await worker.fetch(post("/ops/feedback", cookie, { ...GOOD, csrf, alias: "main" }), env(db));
+    expect(res.status).toBe(400);
+    expect(rows.length).toBe(0);
   });
   test("without the binding or the table the endpoints answer 503", async () => {
     const { cookie, csrf } = await login();

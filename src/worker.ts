@@ -114,12 +114,14 @@ import { appendCapOverride, CapConflict, CapOutcomeUnknown, CapTableMissing, new
 import { checkCapConfirmToken, issueCapConfirmToken } from "./account-caps-confirm";
 import { archiveTarget } from "./archive";
 import { CSRF_REFUSED, feedbackSection, handleCreate, handleExport, handleList, handleStatus, listFeedback } from "./preview-feedback";
-import { OVERLAY_JS, OVERLAY_PATH } from "./preview-overlay";
+import { renderShell, shellHeaders } from "./preview-shell";
 import { archiveBar, archiveSection } from "./ops-archive";
 import { handleLabAsk, handleLabCatalog, handleLabCreateJob, handleLabJobStatus, handleLabRun, handleLabRuns, handleLabThread, handleLabThreads, labSection } from "./ops-lab";
 import { handleLabRunner } from "./lab-runner";
 import {
+  isFramePath,
   isPreviewPath,
+  parsePreviewTarget,
   previewReturnUrl,
   proxyPreview,
   selfGate,
@@ -146,6 +148,9 @@ export interface Env {
   STAGING_URL?: string;
   STAGING_PROXY_SECRET?: string;
   STAGING_BASE_URL?: string;
+  // Separate Worker for pull request aliases (otto/mamoru-astro#66): its own origin and its own secret.
+  PREVIEWS_BASE_URL?: string;
+  PREVIEWS_PROXY_SECRET?: string;
   GIT_SHA?: string;
   DEPLOYED_AT?: string;
   // otto/mamoru-astro#28 (spec 008 phase 1): signs `/ops/lab/runner/*`. Never read anywhere near the /ops
@@ -628,20 +633,18 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
     return serveMock(request, env, mock);
   }
 
+  // The trusted shell of a preview: banner, CSRF token, the feedback calls. It never runs staged code.
   if (isPreviewPath(url.pathname) && (request.method === "GET" || request.method === "HEAD")) {
-    return proxyPreview(request, env, url, { csrf: session.csrf });
+    const target = parsePreviewTarget(url.pathname);
+    if (!target) return notFound();
+    const rest = url.pathname.slice("/ops/preview".length) || "/";
+    const nonce = randomToken(16);
+    const html = renderShell({ alias: target.alias, csrf: session.csrf, rest, search: url.search, nonce });
+    return new Response(request.method === "HEAD" ? null : html, { status: 200, headers: shellHeaders(nonce) });
   }
-
-  // The feedback overlay script: static, no secret in it (the CSRF token rides on the injected tag), same gate as the rest.
-  if (url.pathname === OVERLAY_PATH && request.method === "GET") {
-    return new Response(OVERLAY_JS, {
-      headers: {
-        "content-type": "application/javascript; charset=utf-8",
-        "cache-control": "no-store",
-        "x-robots-tag": "noindex, nofollow",
-        "x-content-type-options": "nosniff",
-      },
-    });
+  // The staged document itself, for the shell's sandboxed iframe. Same gate, no CSRF anywhere in it.
+  if (isFramePath(url.pathname) && (request.method === "GET" || request.method === "HEAD")) {
+    return proxyPreview(request, env, url);
   }
 
   if (archived && archived.kind !== "list") {
@@ -1395,7 +1398,7 @@ export default {
   async fetch(request: Request, env: Env, ctx?: Background): Promise<Response> {
     const blocked = await selfGate(request, env);
     if (blocked) return blocked;
-    return withStagingMeta(finish(await dispatch(request, env, ctx)), env);
+    return withStagingMeta(finish(await dispatch(request, env, ctx)), env, request);
   },
 
   /** Cron: upserts today's metrics_daily row. The 00:05 UTC run also settles yesterday's DAU. */
