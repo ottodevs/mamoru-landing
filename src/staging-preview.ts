@@ -68,7 +68,16 @@ function isStagingChannel(env: StagingSelfEnv): boolean {
  */
 export function internalOnlyOnProd(pathname: string, env: StagingSelfEnv): boolean {
   if (isStagingChannel(env)) return false;
-  return pathname === "/explore" || pathname.startsWith("/explore/");
+  // Match on the decoded, slash-collapsed, lowercased form so /%65xplore/, //explore/ or /EXPLORE/ cannot slip past;
+  // a path that does not decode is refused too (fail closed).
+  let p: string;
+  try {
+    p = decodeURIComponent(pathname);
+  } catch {
+    return true;
+  }
+  p = p.replace(/\\/g, "/").replace(/\/{2,}/g, "/").toLowerCase();
+  return p === "/explore" || p.startsWith("/explore/");
 }
 
 function isStaticAsset(pathname: string): boolean {

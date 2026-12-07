@@ -7,6 +7,11 @@ describe("design explorations never public on prod", () => {
     expect(internalOnlyOnProd("/explore/", {})).toBe(true);
     expect(internalOnlyOnProd("/explore/ops/desk/", {})).toBe(true);
   });
+  test("encoded, doubled-slash, backslash and upper-case variants are caught; bad encoding fails closed", () => {
+    for (const p of ["/%65xplore/ops/", "//explore/ops/", "/EXPLORE/", "/Explore", "/%2Fexplore/x", "/\\explore/x", "/%E0%A4%A"]) {
+      expect(internalOnlyOnProd(p, {})).toBe(true);
+    }
+  });
   test("other paths and the staging channel are untouched", () => {
     expect(internalOnlyOnProd("/", {})).toBe(false);
     expect(internalOnlyOnProd("/explorer", {})).toBe(false);
