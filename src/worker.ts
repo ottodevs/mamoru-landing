@@ -1404,7 +1404,12 @@ export default {
   async fetch(request: Request, env: Env, ctx?: Background): Promise<Response> {
     const blocked = await selfGate(request, env);
     if (blocked) return blocked;
-    if (internalOnlyOnProd(new URL(request.url).pathname, env)) return notFound();
+    if (internalOnlyOnProd(new URL(request.url).pathname, env)) {
+      // Same shape as any other 404 here: through finish/withStagingMeta, and no body on HEAD.
+      const nf = notFound();
+      const res = request.method === "HEAD" ? new Response(null, { status: 404, headers: nf.headers }) : nf;
+      return withStagingMeta(finish(res), env, request);
+    }
     return withStagingMeta(finish(await dispatch(request, env, ctx)), env, request);
   },
 
