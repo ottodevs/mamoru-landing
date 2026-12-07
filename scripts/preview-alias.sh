@@ -60,11 +60,24 @@ trap cleanup EXIT
 
 git -C "$repo" worktree add --detach --lock --reason "preview-alias $alias_name" "$wt" "$ref"
 mkdir "$tmp/home"
-(
-  cd "$wt"
-  env -i HOME="$tmp/home" PATH="$PATH" bun install --frozen-lockfile --ignore-scripts
-  env -i HOME="$tmp/home" PATH="$PATH" bun run build
-)
+# The branch build runs in a bubblewrap jail: the whole filesystem read-only except this temp dir, an empty
+# environment, a private /tmp, /home and /root hidden. It cannot touch the main checkout, its node_modules or wrangler,
+# nor read any credential under a home dir or /run/secrets.
+command -v bwrap >/dev/null || { echo "refusing: bwrap (bubblewrap) is required to jail the branch build" >&2; exit 4; }
+# Home dirs and runtime secrets are hidden, not just read-only: the jail has network, so anything readable could leave.
+hide_run=""
+for d in /run/secrets /run/secrets.d /run/agenix /run/credentials; do [ -d "$d" ] && [ ! -L "$d" ] && hide_run="$hide_run --tmpfs $d"; done
+jail() {
+  env -i HOME="$tmp/home" PATH="$PATH" bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home --tmpfs /root $hide_run --bind "$tmp" "$tmp" \
+    --unshare-all --share-net --die-with-parent --new-session --chdir "$wt" "$@"
+}
+jail bun install --frozen-lockfile --ignore-scripts
+jail bun run build
+# Belt and braces: the trusted checkout must be byte-identical to origin/main before it uploads anything.
+if [ -n "$(git -C "$repo" status --porcelain --ignored=no)" ] || [ "$(git -C "$repo" rev-parse HEAD)" != "$(git -C "$repo" rev-parse origin/main)" ]; then
+  echo "refusing: $repo changed during the branch build" >&2
+  exit 5
+fi
 [ -d "$wt/dist" ] || { echo "the branch build produced no dist/" >&2; exit 1; }
 
 cd "$repo"

@@ -637,9 +637,11 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
   if (isPreviewPath(url.pathname) && (request.method === "GET" || request.method === "HEAD")) {
     const target = parsePreviewTarget(url.pathname);
     if (!target) return notFound();
+    // A long query is refused whole, never truncated (a cut signed query would silently change meaning).
+    if (url.search.length > 2000) return new Response("Query too long.", { status: 414, headers: { "cache-control": "no-store" } });
     const rest = url.pathname.slice("/ops/preview".length) || "/";
     const nonce = randomToken(16);
-    const html = renderShell({ alias: target.alias, csrf: session.csrf, rest, inner: target.inner, search: url.search.slice(0, 200), nonce });
+    const html = renderShell({ alias: target.alias, csrf: session.csrf, rest, inner: target.inner, search: url.search, nonce });
     return new Response(request.method === "HEAD" ? null : html, { status: 200, headers: shellHeaders(nonce) });
   }
   // The staged document itself, for the shell's sandboxed iframe. Same gate, no CSRF anywhere in it.
