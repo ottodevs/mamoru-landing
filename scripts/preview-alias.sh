@@ -2,18 +2,18 @@
 # Upload a pull request branch as a preview alias of the SEPARATE previews Worker `mamoru-lol-previews`
 # (wrangler env `previews`; otto/mamoru-astro#66). Coordinator only.
 #
-#   scripts/preview-alias.sh <alias> <branch-or-ref> [--dry-run]
+#   scripts/preview-alias.sh <alias> <branch-or-ref> [--dry-run|--build-only]
 #
 # The Worker code and wrangler config are always the ones on origin/main of THIS checkout: the branch contributes only
 # its built static assets. Why: branch code runs with whatever its Worker holds and, in a build, with whatever its
 # environment holds. So:
-#   (a) the branch is checked out into a temp worktree and built with an EMPTY environment (env -i: no CLOUDFLARE_*,
-#       no tokens, HOME is a temp dir), dependencies installed with --ignore-scripts;
+#   (a) the branch is checked out into a temp worktree and built inside a capped bubblewrap jail (see below): empty
+#       environment, no home dirs, no /run, no host /tmp; install has network but no scripts, the build has no network;
+#       branches carrying package-manager config are refused;
 #   (b) the upload runs from this checkout, which must be clean and at origin/main, with
-#       `wrangler versions upload --env previews --assets <tmp>/dist`: the branch's wrangler.toml and src/ are never read.
-# The temp worktree is removed by path afterwards (by path, never a blanket prune).
-# This protects the credentials and the Worker, not the machine: a build is still arbitrary code running as you.
-# Do it where nothing else of value is readable, or in a sandbox.
+#       `wrangler versions upload --env previews --assets <copy of dist>`: the branch's wrangler.toml and src/ are never
+#       read, and dist must be real files inside the worktree.
+# The temp worktree is removed by path afterwards (by path, never a blanket prune). --build-only stops before upload.
 #
 # The alias is 1-40 chars of [a-z0-9-] and starts with a letter (Cloudflare's rule); staging, main, prod, previews
 # and www are reserved. Seen at https://mamoru.lol/ops/preview/@<alias>/ behind the Google gate.
