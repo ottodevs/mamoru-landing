@@ -60,25 +60,38 @@ trap cleanup EXIT
 
 git -C "$repo" worktree add --detach --lock --reason "preview-alias $alias_name" "$wt" "$ref"
 mkdir "$tmp/home"
-# The branch build runs in a bubblewrap jail: the whole filesystem read-only except this temp dir, an empty
-# environment, a private /tmp, /home and /root hidden. It cannot touch the main checkout, its node_modules or wrangler,
-# nor read any credential under a home dir or /run/secrets.
+# The branch build runs in a bubblewrap jail built from an ALLOWLIST, not a mask: only the Nix store, /etc, /bin, /usr,
+# the system profile and the temp dir exist inside. No /home, /root, /run (no secrets, no Docker or agent sockets),
+# /var or /tmp of the host. Empty environment. `bun install` gets network but runs no package scripts
+# (--ignore-scripts), so no branch code runs while the network is up; `bun run build` (branch code) has NO network.
 command -v bwrap >/dev/null || { echo "refusing: bwrap (bubblewrap) is required to jail the branch build" >&2; exit 4; }
-# Home dirs and runtime secrets are hidden, not just read-only: the jail has network, so anything readable could leave.
-hide_run=""
-for d in /run/secrets /run/secrets.d /run/agenix /run/credentials; do [ -d "$d" ] && [ ! -L "$d" ] && hide_run="$hide_run --tmpfs $d"; done
+bwrap_bin="$(command -v bwrap)"
+bun_bin="$(readlink -f "$(command -v bun)")"
+case "$bun_bin" in /nix/store/*) ;; *) echo "refusing: bun must come from /nix/store to be visible in the jail ($bun_bin)" >&2; exit 4 ;; esac
+sys_profile="$(readlink -f /run/current-system 2>/dev/null || true)"
+jail_path="$(dirname "$bun_bin"):/run/current-system/sw/bin:/bin:/usr/bin"
 jail() {
-  env -i HOME="$tmp/home" PATH="$PATH" bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home --tmpfs /root $hide_run --bind "$tmp" "$tmp" \
-    --unshare-all --share-net --die-with-parent --new-session --chdir "$wt" "$@"
+  local net="$1"; shift
+  local args=(--ro-bind /nix/store /nix/store --ro-bind /etc /etc --ro-bind /bin /bin --ro-bind /usr /usr
+    --dev /dev --proc /proc --tmpfs /tmp --bind "$tmp" "$tmp"
+    --unshare-all --die-with-parent --new-session --chdir "$wt")
+  [ -n "$sys_profile" ] && args+=(--dir /run --symlink "$sys_profile" /run/current-system)
+  [ "$net" = net ] && args+=(--share-net)
+  env -i HOME="$tmp/home" PATH="$jail_path" "$bwrap_bin" "${args[@]}" "$@"
 }
-jail bun install --frozen-lockfile --ignore-scripts
-jail bun run build
+jail net bun install --frozen-lockfile --ignore-scripts
+jail nonet bun run build
 # Belt and braces: the trusted checkout must be byte-identical to origin/main before it uploads anything.
 if [ -n "$(git -C "$repo" status --porcelain --ignored=no)" ] || [ "$(git -C "$repo" rev-parse HEAD)" != "$(git -C "$repo" rev-parse origin/main)" ]; then
   echo "refusing: $repo changed during the branch build" >&2
   exit 5
 fi
 [ -d "$wt/dist" ] || { echo "the branch build produced no dist/" >&2; exit 1; }
+# Wrangler reads assets outside the jail: a symlink in dist could point it at a host file. No links, no specials.
+if [ -n "$(find "$wt/dist" ! -type f ! -type d -print -quit)" ]; then
+  echo "refusing: dist/ contains symlinks or special files" >&2
+  exit 6
+fi
 
 cd "$repo"
 bunx wrangler versions upload --env previews \

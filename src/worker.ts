@@ -646,6 +646,7 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
   }
   // The staged document itself, for the shell's sandboxed iframe. Same gate, no CSRF anywhere in it.
   if (isFramePath(url.pathname) && (request.method === "GET" || request.method === "HEAD")) {
+    if (url.search.length > 2000) return new Response("Query too long.", { status: 414, headers: { "cache-control": "no-store" } });
     return proxyPreview(request, env, url);
   }
 

@@ -731,9 +731,11 @@ describe("round 2 hardening", () => {
   });
   test("the script builds the branch with an empty environment and uploads from main with --assets", async () => {
     const src = await Bun.file("scripts/preview-alias.sh").text();
-    expect(src).toContain('env -i HOME="$tmp/home" PATH="$PATH" bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home --tmpfs /root');
-    expect(src).toContain("jail bun run build");
-    expect(src).toContain("changed during the branch build");
+    expect(src).toContain('--ro-bind /nix/store /nix/store --ro-bind /etc /etc');
+    expect(src).toContain('jail nonet bun run build');
+    expect(src).toContain('jail net bun install --frozen-lockfile --ignore-scripts');
+    expect(src).toContain('dist/ contains symlinks');
+        expect(src).toContain("changed during the branch build");
     expect(src).toContain("--ignore-scripts");
     expect(src).toContain("--assets \"$wt/dist\"");
     expect(src).toContain("--env previews");
