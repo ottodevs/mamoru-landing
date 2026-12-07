@@ -96,7 +96,10 @@ export const SHELL_JS = String.raw`(function () {
       try { history.replaceState(null, "", "/ops/preview" + seg + m.path); } catch (e) {}
     } else if (m.type === "navigate") {
       if (cfg.alias === "staging" && m.path.indexOf("/@") === 0) return;
-      frame.src = cfg.framePrefix + m.path;
+      var target = new URL(cfg.framePrefix + m.path, location.origin);
+      // Dot segments (also %2e) could resolve outside the frame prefix: only same-origin paths under it are loaded.
+      if (target.origin !== location.origin || target.pathname.indexOf(cfg.framePrefix + "/") !== 0 || /%2e/i.test(m.path)) return;
+      frame.src = target.pathname + target.search;
     } else if (m.type === "list") {
       var path = pathOnly(m.path);
       fetch(API + "?alias=" + encodeURIComponent(cfg.alias) + "&path=" + encodeURIComponent(path), { credentials: "same-origin", headers: { accept: "application/json" } })
@@ -163,5 +166,5 @@ export function renderShell(opts: { alias: string; csrf: string; rest: string; s
     rateWindowMs: RATE_WINDOW_MS,
   };
   const name = opts.alias === "staging" ? "STAGING preview" : `PREVIEW ${opts.alias}`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(name)}</title><style>${SHELL_STYLE}</style></head><body><div class="pv-bar"><span id="pv-label">${esc(name)}</span><a href="/ops/preview-feedback">Notes</a><a href="/ops">Ops</a></div><iframe id="pv" title="Preview" src="${esc(frameSrc)}"></iframe><script nonce="${esc(opts.nonce)}" data-cfg="${esc(JSON.stringify(cfg))}">${SHELL_PURE_JS}${SHELL_JS}</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(name)}</title><style>${SHELL_STYLE}</style></head><body><div class="pv-bar"><span id="pv-label">${esc(name)}</span><a href="/ops/preview-feedback">Notes</a><a href="/ops">Ops</a></div><iframe id="pv" title="Preview" sandbox="allow-scripts allow-forms allow-popups allow-modals" src="${esc(frameSrc)}"></iframe><script nonce="${esc(opts.nonce)}" data-cfg="${esc(JSON.stringify(cfg))}">${SHELL_PURE_JS}${SHELL_JS}</script></body></html>`;
 }
