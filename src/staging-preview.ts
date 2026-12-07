@@ -77,7 +77,8 @@ export function internalOnlyOnProd(pathname: string, env: StagingSelfEnv): boole
     return true;
   }
   p = p.replace(/\\/g, "/").replace(/\/{2,}/g, "/").toLowerCase();
-  return p === "/explore" || p.startsWith("/explore/");
+  // Also /explore.html and any other /explore.<ext> sibling the static build might emit.
+  return p === "/explore" || p.startsWith("/explore/") || p.startsWith("/explore.");
 }
 
 function isStaticAsset(pathname: string): boolean {
