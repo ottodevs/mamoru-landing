@@ -64,7 +64,7 @@ body.xo {
 
 /* The fixed "this is not live" label */
 .xo-sample {
-  position: fixed; z-index: 90; right: 12px; top: 12px;
+  position: fixed; z-index: 70; right: 12px; top: 12px; /* under the account sheet (80) */
   padding: 5px 10px;
   border: 1px solid var(--ink);
   background: var(--paper);
