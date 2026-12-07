@@ -26,11 +26,12 @@ async function opsEnv(db: D1Db | undefined) {
   const env: Env = {
     ASSETS: { fetch: async () => new Response("asset") } as unknown as Fetcher,
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     ...(db ? { MAMORU_DB: db } : {}),
   };
-  const sealed = await sealSession("k1", "owner3@example.com");
+  const sealed = await sealSession("k1", "ops.one@gmail.com");
   return { env, cookie: `mamoru_list=${sealed}` };
 }
 
@@ -101,7 +102,7 @@ describe("/ops/functions", () => {
     expect(done).toContain("turned on");
     const [row] = (await listFlagChanges(db, "yield_ledger"))!;
     expect(row!.enabled).toBe(true);
-    expect(row!.author).toBe("owner3@example.com");
+    expect(row!.author).toBe("ops.one@gmail.com");
     expect(row!.reason).toBe("go live");
     expect(done).toContain('class="pill pill-on">On</span>');
   });

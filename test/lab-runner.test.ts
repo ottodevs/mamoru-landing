@@ -14,6 +14,7 @@ function opsEnv(db: ReturnType<typeof labDb>): Env {
   return {
     ASSETS: { fetch: async () => new Response("not found", { status: 404 }) } as unknown as Fetcher,
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     MAMORU_DB: db,
@@ -40,7 +41,7 @@ describe("worker.ts: /ops/lab/runner/* never goes through the /ops session", () 
   test("a valid session cookie alone does not reach the runner routes (401, not routed as ops)", async () => {
     const db = labDb({ seed: false });
     const env = opsEnv(db);
-    const token = await sealSession("k1", "owner3@example.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const res = await worker.fetch(
       new Request("https://mamoru.lol/ops/lab/runner/claim", { method: "POST", headers: { cookie: `mamoru_list=${token}` }, body: "{}" }),
       env,
@@ -77,7 +78,7 @@ describe("lab-runner.ts: claim / heartbeat / result, with fencing", () => {
     const db = labDb({ seed: false });
     const env = opsEnv(db);
     const spec = { windowId: "feb2025", base: "live" as const, widthTicks: 2000, deposit: 1000 };
-    await insertJob(db, { id: "job-1", requester: "owner3@example.com", spec, specKey: "feb2025|live|2000|1000", status: "queued", resultHash: null, now: new Date().toISOString() });
+    await insertJob(db, { id: "job-1", requester: "ops.one@gmail.com", spec, specKey: "feb2025|live|2000|1000", status: "queued", resultHash: null, now: new Date().toISOString() });
 
     const claimRes = await signedFetch(env, "/ops/lab/runner/claim", {});
     expect(claimRes.status).toBe(200);
@@ -357,8 +358,8 @@ describe("lab-runner.ts: agent jobs (claim history, result storing the verified 
   test("claim on an agent job returns kind: 'agent', threadId, question, and an empty history for a thread's first turn", async () => {
     const db = labDb({ seed: false });
     const env = opsEnv(db);
-    await insertThread(db, { id: "thread-1", owner: "owner3@example.com", title: "¿Qué tal febrero?", now: new Date().toISOString() });
-    await insertAgentJob(db, { id: "job-ask-1", requester: "owner3@example.com", threadId: "thread-1", question: "¿Qué tal febrero?", status: "queued", now: new Date().toISOString() });
+    await insertThread(db, { id: "thread-1", owner: "ops.one@gmail.com", title: "¿Qué tal febrero?", now: new Date().toISOString() });
+    await insertAgentJob(db, { id: "job-ask-1", requester: "ops.one@gmail.com", threadId: "thread-1", question: "¿Qué tal febrero?", status: "queued", now: new Date().toISOString() });
 
     const res = await signedFetch(env, "/ops/lab/runner/claim", {});
     expect(res.status).toBe(200);

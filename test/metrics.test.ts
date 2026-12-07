@@ -718,6 +718,7 @@ describe("worker.ts gate for the overview", () => {
     return {
       ASSETS: { fetch: async () => new Response("not found", { status: 404 }) } as unknown as Fetcher,
       GOOGLE_CLIENT_ID: "id",
+      OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
       GOOGLE_CLIENT_SECRET: "secret",
       OPS_SESSION_SECRET: "k1",
       ...extra,
@@ -749,7 +750,7 @@ describe("worker.ts gate for the overview", () => {
   test("the snapshot POST needs the CSRF token and writes nothing without it", async () => {
     const { db, calls } = fakeDb();
     const env = opsEnv({ MAMORU_DB: db });
-    const cookie = `mamoru_list=${await sealSession("k1", "owner3@example.com")}`;
+    const cookie = `mamoru_list=${await sealSession("k1", "ops.one@gmail.com")}`;
     const res = await worker.fetch(
       new Request("https://mamoru.lol/ops/metrics/snapshot", {
         method: "POST",
@@ -773,7 +774,7 @@ describe("worker.ts gate for the overview", () => {
       list: async () => ({ keys: [...store.keys()].map((name) => ({ name })), list_complete: true }),
     };
     const env = opsEnv({ WAITLIST: kv });
-    const cookie = `mamoru_list=${await sealSession("k1", "owner3@example.com")}`;
+    const cookie = `mamoru_list=${await sealSession("k1", "ops.one@gmail.com")}`;
     const page = await worker.fetch(new Request("https://mamoru.lol/ops/mails", { headers: { cookie } }), env);
     expect(page.status).toBe(200);
     const html = await page.text();

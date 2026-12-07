@@ -130,6 +130,8 @@ import {
 import { esc, normalizeEmail, sameSecret } from "./text";
 
 export interface Env {
+  /** Worker secret: comma-separated emails allowed into /ops. Unset = nobody. */
+  OPS_ALLOWED_EMAILS?: string;
   ASSETS: Fetcher;
   WAITLIST?: WaitlistKv;
   GOOGLE_CLIENT_ID?: string;
@@ -577,7 +579,7 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
     if (!idToken) return toRoot(request, clear);
     const identity = await verifyIdToken(idToken, oauth.clientId, stored.nonce);
     if (!identity) return toRoot(request, clear);
-    if (!isAllowed(identity.email)) {
+    if (!isAllowed(identity.email, env.OPS_ALLOWED_EMAILS)) {
       // Only reachable after a completed Google sign-in. It names no section and holds no data.
       const denied = gateView({
         title: "This account does not have access",
@@ -609,7 +611,7 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
   if (!session) return notFound();
 
   // A stale session whose address was later removed from the allowlist ends here.
-  if (!isAllowed(session.email)) {
+  if (!isAllowed(session.email, env.OPS_ALLOWED_EMAILS)) {
     return notFound();
   }
 
@@ -1243,7 +1245,7 @@ async function hasOpsSession(request: Request, env: Env): Promise<boolean> {
   const oauth = oauthConfig(env);
   if (!oauth) return false;
   const session = await openSession(oauth.sessionSecret, request.headers.get("cookie"));
-  return Boolean(session && isAllowed(session.email));
+  return Boolean(session && isAllowed(session.email, env.OPS_ALLOWED_EMAILS));
 }
 
 /**
