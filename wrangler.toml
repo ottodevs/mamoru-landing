@@ -44,7 +44,8 @@ id = "69293a22f249404e9e0a1bca6878252e"
 # Owned by ottodevs/mamoru. Read-only here, except metrics_daily (one row per UTC day, written by the cron),
 # exp_events (src/exp-store.ts, migrations/0004_experiments.sql) and lab_jobs/lab_nonces (src/lab-store.ts,
 # migrations/XXXX_lab_bench.sql, otto/mamoru-astro#28), all additive; lab_runs is written only by the signed
-# runner API, never by this Worker's own session-side code.
+# runner API, never by this Worker's own session-side code. preview_feedback (src/preview-feedback.ts,
+# migrations/XXXX_preview_feedback.sql, otto/mamoru-astro#66) is additive too; the endpoints answer 503 without it.
 [[d1_databases]]
 binding = "MAMORU_DB"
 database_name = "mamoru"
@@ -82,6 +83,8 @@ service = "mamoru-lol-staging"
 [env.staging]
 name = "mamoru-lol-staging"
 workers_dev = true
+# Preview aliases (scripts/preview-alias.sh, otto/mamoru-astro#66) are served on <alias>-mamoru-lol-staging.<account>.workers.dev.
+preview_urls = true
 routes = []
 # Deliberately empty: no service bindings, no KV. See note above.
 services = []
