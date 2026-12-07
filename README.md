@@ -52,22 +52,40 @@ answers the frame with note data for that alias and page. Same-site links inside
 updates the frame and the address bar. Staged code can forge a note message: it can only create notes attributed to the
 reviewer looking at it, inside those caps.
 
-Upstream fetches use `redirect: "manual"`: a 3xx to the same origin becomes a frame path, anything else is a 502, so the
-secret header is never forwarded. Paths are normalised (one leading slash, no backslash) and joined to a fixed origin.
+Upstream fetches use `redirect: "manual"`: a 3xx is resolved against the full upstream URL, must stay on that origin,
+and is mapped (path normalised, query kept) into the frame prefix; anything else is a 502, so the secret header is never
+forwarded. Paths are normalised (one leading slash, no backslash) and joined to a fixed origin. Only an allowlist of
+upstream headers crosses (content-type, content-language, etag, last-modified, vary, and content-encoding for passthrough
+assets); Set-Cookie, Clear-Site-Data, Refresh, Link, CSP and the rest would act on mamoru.lol and are dropped.
 
-**Aliases run on a separate Worker.** A branch's code can read every secret and binding of the Worker it runs on, so pull
-request branches never run on `mamoru-lol-staging`. `mamoru-lol-previews` (wrangler env `previews`) has no bindings, no
-cron, workers.dev only, and its own `PREVIEWS_PROXY_SECRET` (prod holds the same value next to `STAGING_PROXY_SECRET`).
-A leaked previews secret exposes only other preview builds, never staging or prod. Aliases are uploaded only by the
-coordinator:
+The shell reads notes only for the page it knows (the server-validated initial path, then a validated navigate or hello),
+never for a path the frame names in a `list` message, and hands the frame notes without the author. Residual: a hostile
+page can claim another path of its own alias through hello and read those notes' bodies. Dot segments (also `%2e`) are
+refused in hello and navigate. Creating a note is one atomic SQL statement that checks the 30-per-10-minutes cap.
+
+**Aliases run on a separate Worker, with trusted code.** A branch's code can read every secret and binding of the Worker
+it runs on, so pull request branches never run on `mamoru-lol-staging`, and never run as a Worker at all: the previews
+Worker (`mamoru-lol-previews`, wrangler env `previews`: no bindings, no cron, workers.dev only, its own
+`PREVIEWS_PROXY_SECRET`, prod holds the same value) always runs the code and config from `main`; a branch contributes
+only its built static assets. A leaked previews secret exposes only other preview builds, never staging or prod.
+Aliases are uploaded only by the coordinator:
 
 ```bash
-scripts/preview-alias.sh pr-66   # bun run build + wrangler versions upload --env previews --preview-alias pr-66 --var GIT_SHA:... --var DEPLOYED_AT:...
+scripts/preview-alias.sh pr-66 origin/feat/66-x [--dry-run]
 ```
+
+The script refuses unless this checkout is clean and at origin/main. It checks the branch out into a temp worktree,
+builds it with an empty environment (`env -i`, temp HOME, dependencies with `--ignore-scripts`: no `CLOUDFLARE_*`, no
+tokens), then uploads from this checkout with `wrangler versions upload --env previews --assets <tmp>/dist --preview-alias
+pr-66 ...`: the branch's wrangler.toml and `src/` are never read. The temp worktree is removed by path (never a blanket
+prune). A build is still arbitrary code running as you: run it where nothing else of value is readable.
 
 Seen at `https://mamoru.lol/ops/preview/@pr-66/`; prod fetches `https://pr-66-mamoru-lol-previews.<account>.workers.dev`
 (from `PREVIEWS_BASE_URL`). The alias is `[a-z0-9-]{1,40}` (Cloudflare also wants a leading letter); `staging`, `main`,
-`prod`, `previews` and `www` are reserved. Plain `/ops/preview/...` means the `staging` deployment.
+`prod`, `previews` and `www` are reserved. Plain `/ops/preview/...` means the `staging` deployment. The staging env has
+`preview_urls = false`. **Deploy note:** an earlier revision of this branch told people to upload aliases to staging. Run
+`wrangler versions list --env staging`, and if any version came from a pull request branch, rotate `STAGING_PROXY_SECRET`
+(on staging and prod).
 
 Notes live in D1 `preview_feedback` (`migrations/XXXX_preview_feedback.sql`), the author is the session's address, and
 writes need the session CSRF token. Listing: `/ops/preview-feedback`. An agent turning notes into tickets reads

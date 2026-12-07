@@ -183,6 +183,8 @@ export function aliasOrigin(baseUrl: string | undefined, alias: string): string 
 
 interface Upstream {
   response: Response;
+  /** The full URL that was requested: a redirect's Location is resolved against it. */
+  url: string;
   /** The origin the request went to: a redirect is followed only toward this one, and only as a preview path. */
   origin: string;
 }
@@ -195,14 +197,14 @@ async function fetchUpstream(env: ProxyEnv, inner: string, search: string, metho
     const origin = aliasOrigin(env.PREVIEWS_BASE_URL, alias);
     if (!secret || !origin) return null;
     const init = { method, redirect: "manual", headers: new Headers({ [STAGING_PROXY_HEADER]: secret }) } as RequestInit;
-    return { response: await fetch(origin + path, init), origin };
+    return { response: await fetch(origin + path, init), origin, url: origin + path };
   }
   const secret = env.STAGING_PROXY_SECRET;
   if (!secret) return null;
   const init = { method, redirect: "manual", headers: new Headers({ [STAGING_PROXY_HEADER]: secret }) } as RequestInit;
   if (env.STAGING) {
     const origin = "https://staging.internal";
-    return { response: await env.STAGING.fetch(origin + path, init), origin };
+    return { response: await env.STAGING.fetch(origin + path, init), origin, url: origin + path };
   }
   if (env.STAGING_URL) {
     let origin: string;
@@ -211,9 +213,25 @@ async function fetchUpstream(env: ProxyEnv, inner: string, search: string, metho
     } catch {
       return null;
     }
-    return { response: await fetch(origin + path, init), origin };
+    return { response: await fetch(origin + path, init), origin, url: origin + path };
   }
   return null;
+}
+
+/**
+ * What may cross from upstream to the mamoru.lol origin. Everything else (Set-Cookie, Clear-Site-Data, Refresh, Link,
+ * Content-Security-Policy*, Permissions-Policy, ...) is dropped: those headers would act on /ops' own origin.
+ */
+const PASS_HEADERS = ["content-type", "content-language", "etag", "last-modified", "vary"];
+const PASS_HEADERS_BODY = [...PASS_HEADERS, "content-encoding"];
+
+export function allowedHeaders(from: Headers, names: readonly string[] = PASS_HEADERS): Headers {
+  const out = new Headers();
+  for (const name of names) {
+    const value = from.get(name);
+    if (value !== null) out.set(name, value);
+  }
+  return out;
 }
 
 const NO_STORE = { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" };
@@ -238,7 +256,7 @@ function injectBase(href: string) {
 }
 
 /** The overlay rides inline (an opaque-origin document has no cookie to fetch a gated script). Nothing secret in its config. */
-function injectOverlay(cfg: { alias: string; sha: string; deployedAt: string; inner: string }) {
+function injectOverlay(cfg: { alias: string; sha: string; deployedAt: string; inner: string; search: string }) {
   const js = OVERLAY_JS.replaceAll("</script", "<\\/script");
   return {
     element(el: { append: (content: string, opts: { html: boolean }) => void }) {
@@ -257,7 +275,7 @@ function redirected(up: Upstream, alias: string): Response {
   if (!location) return plain(502, "Bad upstream redirect.");
   let target: URL;
   try {
-    target = new URL(location, up.origin + "/");
+    target = new URL(location, up.url);
   } catch {
     return plain(502, "Bad upstream redirect.");
   }
@@ -283,20 +301,19 @@ export async function proxyPreview(request: Request, env: ProxyEnv, url: URL): P
   const { response: upstream } = up;
   if (upstream.status >= 300 && upstream.status < 400) return redirected(up, target.alias);
 
-  const headers = new Headers(upstream.headers);
+  const type = upstream.headers.get("content-type") || "";
+  const isHtml = type.includes("text/html");
+  // Allowlist, never a copy: a rewritten HTML body is re-encoded by the runtime, so it keeps no content-encoding.
+  const headers = allowedHeaders(upstream.headers, isHtml ? PASS_HEADERS : PASS_HEADERS_BODY);
   headers.set("cache-control", "no-store");
   headers.set("x-robots-tag", "noindex, nofollow");
   headers.set("content-security-policy", FRAME_CSP);
   headers.set("x-content-type-options", "nosniff");
-  headers.delete("content-length");
-  headers.delete("set-cookie");
 
-  const type = headers.get("content-type") || "";
-  if (!type.includes("text/html")) {
+  if (!isHtml) {
     return new Response(request.method === "HEAD" ? null : upstream.body, { status: upstream.status, headers });
   }
 
-  headers.delete("content-encoding");
   if (request.method === "HEAD") return new Response(null, { status: upstream.status, headers });
 
   const fullSha = upstream.headers.get(SHA_HEADER) || "";
@@ -312,6 +329,7 @@ export async function proxyPreview(request: Request, env: ProxyEnv, url: URL): P
         sha: fullSha.slice(0, 40),
         deployedAt: deployedAt.slice(0, 40),
         inner: target.inner,
+        search: url.search.slice(0, 200),
       }),
     )
     .transform(new Response(upstream.body, { status: upstream.status, headers }));

@@ -9,7 +9,9 @@
  *   - caps note creation per page load (RATE_MAX per RATE_WINDOW_MS; the API caps per author too),
  *   - answers the frame only with note data for that alias and page ("*" is the only possible target origin of an
  *     opaque-origin document).
- * Staged code can forge a note message: the worst it can do is create notes attributed to the reviewer who is
+ * The shell reads notes only for the path it itself knows (the server-validated initial path, then a validated
+ * navigate or hello), and hands the frame notes without author. Hello is the residual: preview code can claim another
+ * path of its own alias and read those notes' bodies. Staged code can forge a note message: the worst it can do is create notes attributed to the reviewer who is
  * looking at it, inside those caps.
  */
 
@@ -25,8 +27,15 @@ export const SHELL_PURE_JS = String.raw`var MFB = (function () {
   var CONTROL = /[\u0000-\u001f\u007f]/;
   function str(v, max) { return typeof v === "string" && v.length <= max; }
   function num(v, min, max) { return typeof v === "number" && isFinite(v) && v >= min && v <= max; }
+  // No dot segments, plain or percent-encoded (any case), and no encoded slash or backslash: the address bar
+  // and the frame address are built from this, so it can never name a path outside the alias.
   function path(p) {
-    return str(p, 300) && p.length > 0 && p.charAt(0) === "/" && p.charAt(1) !== "/" && p.indexOf("\\") < 0 && !CONTROL.test(p);
+    if (!(str(p, 300) && p.length > 0 && p.charAt(0) === "/" && p.charAt(1) !== "/" && p.indexOf("\\") < 0 && !CONTROL.test(p))) return false;
+    var segs = p.split(/[?#]/)[0].split("/");
+    for (var i = 0; i < segs.length; i++) {
+      if (/^(\.|%2e){1,2}$/i.test(segs[i]) || /%2f|%5c/i.test(segs[i])) return false;
+    }
+    return true;
   }
   function rect(r) {
     return !!r && typeof r === "object" && num(r.x, -100, 100000) && num(r.y, -100, 1000000) && num(r.w, 0, 100000) && num(r.h, 0, 1000000) &&
@@ -78,34 +87,49 @@ export const SHELL_JS = String.raw`(function () {
   var API = location.origin + "/ops/feedback";
   var stamps = [];
   var sha = "";
+  // The page the shell itself knows the frame is on: the server-validated initial path, then a validated navigate or hello.
+  // Notes are read for this path only, whatever a list message says. A hostile page can still claim another path of
+  // this alias through hello: the residual is an alias-scoped read of note bodies (never authors).
+  var current = cfg.initial;
   var shown = cfg.alias === "staging" ? "STAGING preview" : "PREVIEW " + cfg.alias;
   function reply(msg) {
     msg.mfb = 1;
     if (frame.contentWindow) frame.contentWindow.postMessage(msg, "*");
   }
   function pathOnly(p) { return p.split("?")[0].split("#")[0]; }
+  function plainStaging(p) { return cfg.alias === "staging" && p.indexOf("/@") === 0; }
+  var KEEP = ["id", "createdAt", "path", "selector", "snippet", "rect", "viewport", "category", "body", "status", "ticketRef"];
+  /** Only these fields reach the frame: never the author. */
+  function forFrame(n) {
+    var o = {};
+    for (var i = 0; i < KEEP.length; i++) if (n[KEEP[i]] !== undefined) o[KEEP[i]] = n[KEEP[i]];
+    return o;
+  }
   function json(res) { return res.json().catch(function () { return {}; }).then(function (j) { return { ok: res.ok, status: res.status, j: j }; }); }
 
   window.addEventListener("message", function (ev) {
     var m = MFB.accept(ev, frame.contentWindow);
     if (!m) return;
     if (m.type === "hello") {
+      if (plainStaging(m.path)) return;
       sha = m.sha;
+      current = m.path;
       label.textContent = shown + " · " + (m.sha ? m.sha.slice(0, 12) : "unknown") + " · " + (m.deployedAt || "unknown");
       var seg = cfg.alias === "staging" ? "" : "/@" + cfg.alias;
       try { history.replaceState(null, "", "/ops/preview" + seg + m.path); } catch (e) {}
     } else if (m.type === "navigate") {
-      if (cfg.alias === "staging" && m.path.indexOf("/@") === 0) return;
+      if (plainStaging(m.path)) return;
       var target = new URL(cfg.framePrefix + m.path, location.origin);
       // Dot segments (also %2e) could resolve outside the frame prefix: only same-origin paths under it are loaded.
       if (target.origin !== location.origin || target.pathname.indexOf(cfg.framePrefix + "/") !== 0 || /%2e/i.test(m.path)) return;
+      current = m.path;
       frame.src = target.pathname + target.search;
     } else if (m.type === "list") {
-      var path = pathOnly(m.path);
+      var path = pathOnly(current);
       fetch(API + "?alias=" + encodeURIComponent(cfg.alias) + "&path=" + encodeURIComponent(path), { credentials: "same-origin", headers: { accept: "application/json" } })
         .then(json)
         .then(function (r) {
-          if (r.ok && r.j && Array.isArray(r.j.notes)) reply({ type: "notes", path: m.path, notes: r.j.notes });
+          if (r.ok && r.j && Array.isArray(r.j.notes)) reply({ type: "notes", path: path, notes: r.j.notes.map(forFrame) });
           else reply({ type: "error", status: r.status });
         })
         .catch(function () {});
@@ -116,7 +140,7 @@ export const SHELL_JS = String.raw`(function () {
       p.set("csrf", cfg.csrf);
       p.set("alias", cfg.alias);
       p.set("sha", sha);
-      p.set("path", pathOnly(n.path));
+      p.set("path", pathOnly(current));
       p.set("selector", n.selector);
       p.set("snippet", n.snippet);
       p.set("rect", JSON.stringify(n.rect));
@@ -156,11 +180,12 @@ export function shellHeaders(nonce: string): Headers {
 }
 
 /** `rest` is the path under /ops/preview (e.g. "/@pr-66/open"), `search` its query string, both already validated. */
-export function renderShell(opts: { alias: string; csrf: string; rest: string; search: string; nonce: string }): string {
+export function renderShell(opts: { alias: string; csrf: string; rest: string; inner: string; search: string; nonce: string }): string {
   const frameSrc = `${FRAME_PREFIX}${opts.rest === "/" ? "" : opts.rest}${opts.search}`;
   const cfg = {
     alias: opts.alias,
     csrf: opts.csrf,
+    initial: opts.inner + opts.search,
     framePrefix: opts.alias === "staging" ? FRAME_PREFIX : `${FRAME_PREFIX}/@${opts.alias}`,
     rateMax: RATE_MAX,
     rateWindowMs: RATE_WINDOW_MS,

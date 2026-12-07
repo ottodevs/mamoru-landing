@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { openSession, sealSession } from "../src/ops";
 import { OVERLAY_JS } from "../src/preview-overlay";
 import { RATE_MAX as SHELL_RATE_MAX, RATE_WINDOW_MS as SHELL_WINDOW, SHELL_PURE_JS, SHELL_JS } from "../src/preview-shell";
@@ -18,8 +21,8 @@ import worker, { type Env } from "../src/worker";
 import type { D1Db } from "../src/d1-infra";
 
 /** A tiny in-memory stand-in for the one table these endpoints touch. */
-function fakeDb(opts: { broken?: boolean } = {}) {
-  const rows: FeedbackRow[] = [];
+function fakeDb(opts: { broken?: boolean; seed?: (author: string) => FeedbackRow[] } = {}) {
+  const rows: FeedbackRow[] = opts.seed ? opts.seed("owner3@example.com") : [];
   const db = {
     prepare(sql: string) {
       let args: unknown[] = [];
@@ -46,7 +49,9 @@ function fakeDb(opts: { broken?: boolean } = {}) {
         async run() {
           if (opts.broken) throw new Error("no such table");
           if (sql.startsWith("INSERT")) {
-            const [id, created_at, author, alias, sha, path, selector, snippet, rect_json, viewport_json, category, body, updated_at] = args as string[];
+            // Atomic, like the single SQL statement: count and insert with no await in between.
+            const [id, created_at, author, alias, sha, path, selector, snippet, rect_json, viewport_json, category, body, updated_at, a2, since, max] = args as string[];
+            if (rows.filter((r) => r.author === a2 && r.created_at > since).length >= Number(max)) return { meta: { changes: 0 } };
             rows.push({ id, created_at, author, alias, sha, path, selector, snippet, rect_json, viewport_json, category, body, status: "open", ticket_ref: "", updated_at } as FeedbackRow);
             return { meta: { changes: 1 } };
           }
@@ -187,10 +192,10 @@ describe("preview alias routing", () => {
     expect(validAlias("www")).toBe(false);
   });
   test("the preview script refuses reserved aliases", async () => {
-    const proc = Bun.spawnSync(["bash", "scripts/preview-alias.sh", "previews"], { stderr: "pipe" });
+    const proc = Bun.spawnSync(["bash", "scripts/preview-alias.sh", "previews", "main"], { stderr: "pipe" });
     expect(proc.exitCode).toBe(2);
     expect(proc.stderr.toString()).toContain("reserved");
-    const bad = Bun.spawnSync(["bash", "scripts/preview-alias.sh", "Bad_Name"], { stderr: "pipe" });
+    const bad = Bun.spawnSync(["bash", "scripts/preview-alias.sh", "Bad_Name", "main"], { stderr: "pipe" });
     expect(bad.exitCode).toBe(2);
   });
   test("alias origin comes from the previews host", () => {
@@ -341,7 +346,7 @@ describe("the sandboxed frame and the trusted shell", () => {
     expect(html).not.toContain("csrf");
     const m = /<script data-cfg="([^"]*)"/.exec(html);
     const cfg = JSON.parse(m![1]!.replaceAll("&quot;", '"').replaceAll("&amp;", "&"));
-    expect(cfg).toEqual({ alias: "staging", sha: "abc1234567890def", deployedAt: "", inner: "/open" });
+    expect(cfg).toEqual({ alias: "staging", sha: "abc1234567890def", deployedAt: "", inner: "/open", search: "" });
     expect(html.split("data-mamoru-feedback").length - 1).toBeGreaterThan(0);
     expect(html).not.toContain("/ops/feedback/overlay.js");
   });
@@ -564,5 +569,173 @@ describe("shell iframe hardening", () => {
     const { SHELL_JS } = await import("../src/preview-shell");
     expect(SHELL_JS).toContain('target.pathname.indexOf(cfg.framePrefix + "/") !== 0');
     expect(SHELL_JS).toContain("/%2e/i.test(m.path)");
+  });
+});
+
+describe("round 2 hardening", () => {
+  function seedRows(n: number) {
+    return (author: string) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: crypto.randomUUID(), created_at: new Date().toISOString(), author, alias: "staging", sha: "", path: "/open", selector: "a", snippet: "",
+        rect_json: "{}", viewport_json: "{}", category: "copy", body: "b" + i, status: "open", ticket_ref: "", updated_at: "",
+      })) as FeedbackRow[];
+  }
+  test("the cap is atomic: two concurrent creates at 29 let exactly one through", async () => {
+    const { db, rows } = fakeDb({ seed: seedRows(RATE_MAX - 1) });
+    const { cookie, csrf } = await login();
+    const [a, b] = await Promise.all([
+      worker.fetch(post("/ops/feedback", cookie, { ...GOOD, csrf }), env(db)),
+      worker.fetch(post("/ops/feedback", cookie, { ...GOOD, csrf }), env(db)),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([201, 429]);
+    expect(rows.length).toBe(RATE_MAX);
+  });
+  test("a write result without a change count is a failure, not a success", async () => {
+    const { db } = fakeDb();
+    const odd = { prepare: (sql: string) => { const st = db.prepare(sql) as unknown as { run: () => Promise<unknown> }; return Object.assign(Object.create(st), { bind: () => ({ run: async () => ({}) }) }); } } as unknown as D1Db;
+    const { cookie, csrf } = await login();
+    expect((await worker.fetch(post("/ops/feedback", cookie, { ...GOOD, csrf }), env(odd))).status).toBe(503);
+  });
+
+  async function frameRes(upstream: Response, path = "/ops/preview-frame/open") {
+    const { cookie } = await login();
+    const e = env();
+    e.STAGING = { fetch: async () => upstream } as unknown as Fetcher;
+    return worker.fetch(new Request(`https://mamoru.lol${path}`, { headers: { cookie } }), e);
+  }
+  test("upstream headers are an allowlist: Clear-Site-Data, Set-Cookie, Refresh, Link, CSP, Permissions-Policy never cross", async () => {
+    const hostile = {
+      "set-cookie": "a=b; Domain=mamoru.lol", "clear-site-data": '"cookies"', refresh: "0; url=https://evil.example", link: "<https://evil.example>; rel=preload",
+      "content-security-policy": "default-src *", "content-security-policy-report-only": "x", "permissions-policy": "camera=*", "strict-transport-security": "max-age=0",
+      "access-control-allow-origin": "*", "x-frame-options": "ALLOWALL", etag: '"e1"', "content-language": "en", vary: "accept",
+    };
+    const html = await frameRes(new Response("<html><head></head><body>x</body></html>", { headers: { ...hostile, "content-type": "text/html" } }));
+    const asset = await frameRes(new Response(".x{}", { headers: { ...hostile, "content-type": "text/css" } }), "/ops/preview-frame/_astro/a.css");
+    for (const res of [html, asset]) {
+      for (const bad of ["set-cookie", "clear-site-data", "refresh", "link", "content-security-policy-report-only", "strict-transport-security", "access-control-allow-origin", "x-frame-options"]) {
+        expect(res.headers.get(bad)).toBeNull();
+      }
+      expect(res.headers.get("content-security-policy")).toBe(FRAME_CSP);
+      expect(res.headers.get("permissions-policy")).not.toBe("camera=*");
+      expect(res.headers.get("cache-control")).toContain("no-store");
+      expect(res.headers.get("etag")).toBe('"e1"');
+      expect(res.headers.get("content-language")).toBe("en");
+    }
+  });
+  test("redirects resolve against the full upstream URL, keeping queries", async () => {
+    const go = async (loc: string, path: string) => (await frameRes(new Response(null, { status: 302, headers: { location: loc } }), path)).headers.get("location");
+    expect(await go("?x=1", "/ops/preview-frame/a/start")).toBe("/ops/preview-frame/a/start?x=1");
+    expect(await go("next?y=2", "/ops/preview-frame/a/start")).toBe("/ops/preview-frame/a/next?y=2");
+    expect(await go("../up", "/ops/preview-frame/a/b/start")).toBe("/ops/preview-frame/a/up");
+    expect(await go("//evil.example/x", "/ops/preview-frame/start")).toBeNull(); // scheme-relative to another host: 502
+    expect((await frameRes(new Response(null, { status: 302, headers: { location: "//evil.example/x" } }), "/ops/preview-frame/start")).status).toBe(502);
+  });
+
+  // The shell script run against stubs, as the browser would.
+  function runShell(initial: string, alias = "staging") {
+    const posts: unknown[] = [];
+    const fetches: string[] = [];
+    const frameWin = { postMessage: (m: unknown) => posts.push(m) };
+    const frame: { contentWindow: unknown; src: string } = { contentWindow: frameWin, src: "" };
+    const label = { textContent: "" };
+    let handler: ((e: unknown) => void) | null = null;
+    const states: string[] = [];
+    const cfg = { alias, csrf: "tok", initial, framePrefix: alias === "staging" ? "/ops/preview-frame" : `/ops/preview-frame/@${alias}`, rateMax: 30, rateWindowMs: 600000 };
+    const doc = {
+      currentScript: { getAttribute: () => JSON.stringify(cfg) },
+      getElementById: (id: string) => (id === "pv" ? frame : label),
+    };
+    const win = { addEventListener: (_t: string, h: (e: unknown) => void) => { handler = h; } };
+    const stubFetch = async (url: string) => {
+      fetches.push(String(url));
+      return { ok: true, status: 200, json: async () => ({ notes: [{ id: "1", author: "someone", createdAt: "t", path: "/x", selector: "a", snippet: "s", rect: {}, viewport: {}, category: "copy", body: "b", status: "open", ticketRef: "" }] }) };
+    };
+    new Function("window", "document", "location", "history", "fetch", "URLSearchParams", "URL", "Date", SHELL_PURE_JS + SHELL_JS)(
+      win, doc, { origin: "https://mamoru.lol" }, { replaceState: (_a: unknown, _b: unknown, u: string) => states.push(u) }, stubFetch, URLSearchParams, URL, Date,
+    );
+    return {
+      send: (data: unknown, fromFrame = true) => handler!({ source: fromFrame ? frameWin : {}, data }),
+      posts, fetches, states, frame,
+    };
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+
+  test("list ignores the frame's path: notes are read for the page the shell knows", async () => {
+    const sh = runShell("/open?a=1");
+    sh.send({ mfb: 1, type: "list", path: "/other-page" });
+    await tick();
+    expect(sh.fetches[0]).toContain("path=" + encodeURIComponent("/open"));
+    expect(sh.fetches[0]).not.toContain("other-page");
+  });
+  test("notes handed to the frame never carry the author", async () => {
+    const sh = runShell("/open");
+    sh.send({ mfb: 1, type: "list", path: "/open" });
+    await tick();
+    const msg = sh.posts[0] as { type: string; path: string; notes: Record<string, unknown>[] };
+    expect(msg.type).toBe("notes");
+    expect(msg.path).toBe("/open");
+    expect(msg.notes.length).toBe(1);
+    expect("author" in msg.notes[0]!).toBe(false);
+    expect(JSON.stringify(msg)).not.toContain("someone");
+  });
+  test("a validated hello moves the known path and keeps the query in the address bar", async () => {
+    const sh = runShell("/", "pr-66");
+    sh.send({ mfb: 1, type: "hello", sha: "abc", deployedAt: "", path: "/open?x=1&y=2" });
+    expect(sh.states).toEqual(["/ops/preview/@pr-66/open?x=1&y=2"]);
+    sh.send({ mfb: 1, type: "list", path: "/ignored" });
+    await tick();
+    expect(sh.fetches[0]).toContain("path=" + encodeURIComponent("/open"));
+  });
+  test("hello and navigate with dot segments never reach the address bar or the frame", () => {
+    const sh = runShell("/", "pr-66");
+    for (const bad of ["/../x", "/a/../x", "/a/./x", "/%2e%2e/x", "/%2E/x", "/a/.%2e/x", "/a/%2e./x", "/a/%2f/x", "/a/%5cx"]) {
+      sh.send({ mfb: 1, type: "hello", sha: "", deployedAt: "", path: bad });
+      sh.send({ mfb: 1, type: "navigate", path: bad });
+    }
+    expect(sh.states).toEqual([]);
+    expect(sh.frame.src).toBe("");
+    sh.send({ mfb: 1, type: "navigate", path: "/fine/page?x=1" });
+    expect(sh.frame.src).toBe("/ops/preview-frame/@pr-66/fine/page?x=1");
+  });
+  test("messages from another window are ignored entirely", async () => {
+    const sh = runShell("/open");
+    sh.send({ mfb: 1, type: "list", path: "/open" }, false);
+    await tick();
+    expect(sh.fetches.length).toBe(0);
+  });
+  test("a note is saved against the shell's page, not the frame's claimed path", async () => {
+    const bodies: string[] = [];
+    const sh = runShell("/open");
+    void bodies;
+    sh.send({ mfb: 1, type: "create", id: "1", note: { path: "/elsewhere", selector: "a", snippet: "", rect: { x: 1, y: 1, w: 1, h: 1 }, viewport: { w: 1, h: 1, dpr: 1, scrollY: 0 }, category: "copy", body: "hi" } });
+    await tick();
+    expect(sh.fetches.length).toBe(1); // the POST went out; the path it carries is checked below via the pure parts
+    expect(SHELL_JS).toContain('p.set("path", pathOnly(current))');
+  });
+
+  test("the preview script refuses a dirty main checkout, a bad alias and a reserved one", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pa-"));
+    try {
+      const sh = (cmd: string) => Bun.spawnSync(["bash", "-c", cmd], { stderr: "pipe", stdout: "pipe" });
+      sh(`mkdir -p ${dir}/scripts && cp scripts/preview-alias.sh ${dir}/scripts/ && cd ${dir} && git init -q -b main && git -c user.email=a@b -c user.name=t commit -q --allow-empty -m x && echo dirty > f`);
+      const run = (args: string) => Bun.spawnSync(["bash", `${dir}/scripts/preview-alias.sh`, ...args.split(" ")], { stderr: "pipe" });
+      const dirty = run("pr-1 HEAD --dry-run");
+      expect(dirty.exitCode).toBe(3);
+      expect(dirty.stderr.toString()).toContain("uncommitted");
+      expect(run("previews HEAD --dry-run").exitCode).toBe(2);
+      expect(run("Bad_Name HEAD --dry-run").exitCode).toBe(2);
+      expect(run("pr-1").exitCode).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  test("the script builds the branch with an empty environment and uploads from main with --assets", async () => {
+    const src = await Bun.file("scripts/preview-alias.sh").text();
+    expect(src).toContain('env -i HOME="$tmp/home" PATH="$PATH" bun run build');
+    expect(src).toContain("--ignore-scripts");
+    expect(src).toContain("--assets \"$wt/dist\"");
+    expect(src).toContain("--env previews");
+    expect(src).not.toContain("worktree prune");
+    expect(await Bun.file("wrangler.toml").text()).toMatch(/\[env\.staging\][\s\S]*?preview_urls = false/);
   });
 });
