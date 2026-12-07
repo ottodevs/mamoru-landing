@@ -63,10 +63,14 @@ trap cleanup EXIT
 
 git -C "$repo" worktree add --detach --lock --reason "preview-alias $alias_name" "$wt" "$ref"
 mkdir "$tmp/home"
-# Package-manager config in the branch could run code during install (Bun's install scanner runs even with
-# --ignore-scripts) while the network is up: a branch carrying any of it does not get an alias preview.
-for f in bunfig.toml .npmrc .yarnrc .yarnrc.yml .pnpmfile.cjs; do
-  [ -e "$wt/$f" ] && { echo "refusing: the branch has $f; package-manager config is not allowed in alias builds" >&2; exit 7; }
+# Install runs with network, so it sees NOTHING of the branch but its manifest and lockfile (allowlist, not a denylist of
+# config files): they are copied as plain files into a clean dir, installed there, and node_modules is moved into the
+# worktree for the offline build. No bunfig.toml, .npmrc, .env or any other branch file is visible while online.
+inst="$tmp/install"
+mkdir "$inst"
+for f in package.json bun.lock; do
+  if [ -L "$wt/$f" ] || [ ! -f "$wt/$f" ]; then echo "refusing: $f must be a regular file in the branch" >&2; exit 7; fi
+  cp "$wt/$f" "$inst/$f"
 done
 # The branch build runs in a bubblewrap jail built from an ALLOWLIST, not a mask: only the Nix store, /etc, /bin, /usr,
 # the system profile and the temp dir exist inside. No /home, /root, /run (no secrets, no Docker or agent sockets),
@@ -81,10 +85,10 @@ case "$bun_bin" in /nix/store/*) ;; *) echo "refusing: bun must come from /nix/s
 sys_profile="$(readlink -f /run/current-system 2>/dev/null || true)"
 jail_path="$(dirname "$bun_bin"):/run/current-system/sw/bin:/bin:/usr/bin"
 jail() {
-  local net="$1"; shift
+  local net="$1" dir="$2"; shift 2
   local args=(--ro-bind /nix/store /nix/store --ro-bind /etc /etc --ro-bind /bin /bin --ro-bind /usr /usr
-    --dev /dev --proc /proc --tmpfs /tmp --bind "$wt" "$wt" --bind "$tmp/home" "$tmp/home"
-    --unshare-all --die-with-parent --new-session --chdir "$wt")
+    --dev /dev --proc /proc --tmpfs /tmp --bind "$dir" "$dir" --bind "$tmp/home" "$tmp/home"
+    --unshare-all --die-with-parent --new-session --chdir "$dir")
   [ -n "$sys_profile" ] && args+=(--dir /run --symlink "$sys_profile" /run/current-system)
   [ "$net" = net ] && args+=(--share-net)
   # Only the worktree and the temp HOME are writable, and both are mount points the build cannot swap for a symlink.
@@ -93,8 +97,10 @@ jail() {
     "$sdrun_bin" --user --scope --quiet -p MemoryMax=4G -p TasksMax=1024 -p CPUQuota=200% -- \
     "$timeout_bin" 15m "$bwrap_bin" "${args[@]}" "$@"
 }
-jail net bun install --frozen-lockfile --ignore-scripts
-jail nonet bun run build
+jail net "$inst" bun install --frozen-lockfile --ignore-scripts
+if [ -e "$wt/node_modules" ] || [ -L "$wt/node_modules" ]; then echo "refusing: the branch ships node_modules" >&2; exit 7; fi
+mv "$inst/node_modules" "$wt/node_modules"
+jail nonet "$wt" bun run build
 # Belt and braces: the trusted checkout must be byte-identical to origin/main before it uploads anything.
 if [ -n "$(git -C "$repo" status --porcelain --ignored=no)" ] || [ "$(git -C "$repo" rev-parse HEAD)" != "$(git -C "$repo" rev-parse origin/main)" ]; then
   echo "refusing: $repo changed during the branch build" >&2
