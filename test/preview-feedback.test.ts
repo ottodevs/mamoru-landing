@@ -22,7 +22,7 @@ import type { D1Db } from "../src/d1-infra";
 
 /** A tiny in-memory stand-in for the one table these endpoints touch. */
 function fakeDb(opts: { broken?: boolean; seed?: (author: string) => FeedbackRow[] } = {}) {
-  const rows: FeedbackRow[] = opts.seed ? opts.seed("owner3@example.com") : [];
+  const rows: FeedbackRow[] = opts.seed ? opts.seed("ops.one@gmail.com") : [];
   const db = {
     prepare(sql: string) {
       let args: unknown[] = [];
@@ -98,6 +98,7 @@ function env(db?: D1Db): Env {
   return {
     ASSETS: { fetch: async () => new Response("a") } as unknown as Fetcher,
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     STAGING: stagingFetcher("shh"),
@@ -109,7 +110,7 @@ function env(db?: D1Db): Env {
   };
 }
 
-async function login(email = "owner3@example.com") {
+async function login(email = "ops.one@gmail.com") {
   const token = await sealSession("k1", email);
   const session = await openSession("k1", `mamoru_list=${token}`);
   return { cookie: `mamoru_list=${token}`, csrf: session!.csrf };
@@ -478,7 +479,7 @@ describe("feedback API", () => {
     const { cookie, csrf } = await login();
     const res = await worker.fetch(post("/ops/feedback", cookie, { ...GOOD, csrf, author: "mallory@example.com", status: "resolved" }), env(db));
     expect(res.status).toBe(201);
-    expect(rows[0]!.author).toBe("owner3@example.com");
+    expect(rows[0]!.author).toBe("ops.one@gmail.com");
     expect(rows[0]!.status).toBe("open");
   });
   test("invalid input is a 400 naming the field", async () => {
@@ -497,14 +498,14 @@ describe("feedback API", () => {
     const list = await worker.fetch(new Request("https://mamoru.lol/ops/feedback?alias=staging&path=%2Fopen", { headers: { cookie } }), env(db));
     const body = (await list.json()) as { notes: { author: string; rect: { mode: string } }[] };
     expect(body.notes.length).toBe(1);
-    expect(body.notes[0]!.author).toBe("ottodevs");
+    expect(body.notes[0]!.author).toBe("ops.one");
     expect(body.notes[0]!.rect.mode).toBe("element");
     const bad = await worker.fetch(new Request("https://mamoru.lol/ops/feedback?alias=NO&path=%2Fopen", { headers: { cookie } }), env(db));
     expect(bad.status).toBe(400);
     const exp = await worker.fetch(new Request("https://mamoru.lol/ops/feedback/export.json", { headers: { cookie } }), env(db));
     const all = (await exp.json()) as { notes: { author: string }[] };
     expect(all.notes.length).toBe(2);
-    expect(all.notes[0]!.author).toBe("owner3@example.com");
+    expect(all.notes[0]!.author).toBe("ops.one@gmail.com");
   });
   test("status changes need csrf, a known status, and an existing note", async () => {
     const { db, rows } = fakeDb();
