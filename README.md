@@ -77,7 +77,13 @@ branch named `preview/<alias>`:
   `main`, checks the artifact is plain files (no links, under 200 MB, has `index.html`) and runs
   `wrangler versions upload --env previews --assets <artifact> --preview-alias <alias>`: the branch's wrangler.toml and
   `src/` are never read. Its `CLOUDFLARE_API_TOKEN` lives in the GitHub environment `previews`, whose deployment rule
-  only allows `main`, so a branch that edits the workflows cannot read it.
+  only allows `main`, so a branch that edits the workflows cannot read it. The artifact is fetched as a zip and
+  extracted by a checker (no absolute paths, `..`, links, `_redirects`, `_headers`) before main is checked out, and
+  only the current tip of the branch is uploaded, so a rerun cannot bring back an old build.
+
+Residual risks: anyone who can push a `preview/*` branch controls that build's workflow YAML (keep no repo-level
+Actions secrets; the Cloudflare token stays in the environment). A Workers edit token is account-wide, so it reaches
+the prod and staging Workers too: give it nothing else, and rotate it if the upload job ever changes.
 
 One-time setup: `wrangler deploy --env previews` from `main` (a fresh Worker refuses `versions upload`), the secret
 `PREVIEWS_PROXY_SECRET` with the same value on prod and previews, and in GitHub the `previews` environment (branch

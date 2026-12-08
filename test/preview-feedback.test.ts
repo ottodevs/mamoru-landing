@@ -720,6 +720,10 @@ describe("round 2 hardening", () => {
     expect(up).toContain('--assets "$DIST"');
     expect(up).toContain("--env previews");
     expect(up).toContain("staging|main|prod|previews|www)");
+    expect(up).not.toContain("uses: actions/download-artifact");
+    expect(up).toContain('"_redirects", "_headers", ".assetsignore"');
+    expect(up).toContain("is not the tip of");
+    expect(up.indexOf("Fetch and extract the artifact safely")).toBeLessThan(up.indexOf("actions/checkout@v4"));
     expect(up).not.toContain("head_sha }}\n          persist");
     // The alias rule in the workflow is the one the shell enforces.
     const rule = /^[a-z][a-z0-9-]{0,39}$/;
