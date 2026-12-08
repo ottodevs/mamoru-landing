@@ -81,6 +81,9 @@ branch named `preview/<alias>`:
   extracted by a checker (no absolute paths, `..`, links, `_redirects`, `_headers`) before main is checked out, and
   only the current tip of the branch is uploaded, so a rerun cannot bring back an old build.
 
+Accepted staleness (a preview, not a release): a push that lands while an upload runs leaves the alias on the
+previous commit until that newer build uploads; a rerun of the same commit can upload the rerun's build of that commit.
+
 Residual risks: anyone who can push a `preview/*` branch controls that build's workflow YAML (keep no repo-level
 Actions secrets; the Cloudflare token stays in the environment). A Workers edit token is account-wide, so it reaches
 the prod and staging Workers too: give it nothing else, and rotate it if the upload job ever changes.

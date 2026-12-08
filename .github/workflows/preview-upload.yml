@@ -21,9 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: previews
+    # Queued, not cancelled: an older build finishing late must not cancel the tip's running upload (it then fails
+    # the tip check instead).
     concurrency:
       group: preview-upload-${{ github.event.workflow_run.head_branch }}
-      cancel-in-progress: true
+      cancel-in-progress: false
     steps:
       - id: alias
         env:
@@ -108,7 +110,7 @@ jobs:
           BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           # Again right before the upload: a push during setup must not be overwritten by this older build. Uploads of
-          # one branch are serialized (concurrency group above, newer run cancels older).
+          # one branch are serialized (concurrency group above).
           tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$(jq -rn --arg b "$BRANCH" '$b|@uri')" --jq .commit.sha)
           [ "$tip" = "$SHA" ] || { echo "::error::$SHA is no longer the tip of $BRANCH; not uploading"; exit 1; }
           bunx wrangler versions upload --env previews \
