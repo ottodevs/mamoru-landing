@@ -47,6 +47,7 @@ function prodEnv(secret = "shh-secret"): Env {
   return {
     ASSETS: assets(),
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     STAGING: stagingFetcher(secret),
@@ -73,11 +74,11 @@ describe("/ops/preview gate", () => {
     expect(res.status).toBe(404);
   });
 
-  test("an allowlisted session gets the staged page with a base href and a banner", async () => {
+  test("an allowlisted session gets the staged page in the frame with a base href", async () => {
     const env = prodEnv();
-    const token = await sealSession("k1", "owner3@example.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const res = await worker.fetch(
-      new Request("https://mamoru.lol/ops/preview", { headers: { cookie: `mamoru_list=${token}` } }),
+      new Request("https://mamoru.lol/ops/preview-frame", { headers: { cookie: `mamoru_list=${token}` } }),
       env,
     );
     expect(res.status).toBe(200);
@@ -86,27 +87,39 @@ describe("/ops/preview gate", () => {
     const html = await res.text();
     expect(html).toContain('<base href="https://mamoru-lol-staging.ottodevs.workers.dev">');
     expect(html).toContain("Staged copy");
-    expect(html).toContain("mamoru-staging-banner");
-    expect(html).toContain("abc123456789");
-    expect(html).toContain("2026-10-01T00:00:00Z");
   });
 
-  test("a sub-path (/ops/preview/open) proxies to the matching staging path", async () => {
+  test("the shell at /ops/preview frames the staged page and carries the banner label", async () => {
     const env = prodEnv();
-    const token = await sealSession("k1", "owner3@example.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const res = await worker.fetch(
-      new Request("https://mamoru.lol/ops/preview/open", { headers: { cookie: `mamoru_list=${token}` } }),
+      new Request("https://mamoru.lol/ops/preview/open?x=1", { headers: { cookie: `mamoru_list=${token}` } }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('<iframe id="pv"');
+    expect(html).toContain('src="/ops/preview-frame/open?x=1"');
+    expect(html).toContain("STAGING preview");
+    expect(html).not.toContain("Staged copy");
+  });
+
+  test("a sub-path (/ops/preview-frame/open) proxies to the matching staging path", async () => {
+    const env = prodEnv();
+    const token = await sealSession("k1", "ops.one@gmail.com");
+    const res = await worker.fetch(
+      new Request("https://mamoru.lol/ops/preview-frame/open", { headers: { cookie: `mamoru_list=${token}` } }),
       env,
     );
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("Staged copy");
   });
 
-  test("non-HTML assets pass through untouched, no banner", async () => {
+  test("non-HTML assets pass through untouched in the frame", async () => {
     const env = prodEnv();
-    const token = await sealSession("k1", "owner3@example.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const res = await worker.fetch(
-      new Request("https://mamoru.lol/ops/preview/_astro/site.css", {
+      new Request("https://mamoru.lol/ops/preview-frame/_astro/site.css", {
         headers: { cookie: `mamoru_list=${token}` },
       }),
       env,
@@ -120,12 +133,13 @@ describe("/ops/preview gate", () => {
     const env: Env = {
       ASSETS: assets(),
       GOOGLE_CLIENT_ID: "id",
+      OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
       GOOGLE_CLIENT_SECRET: "secret",
       OPS_SESSION_SECRET: "k1",
     };
-    const token = await sealSession("k1", "owner3@example.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const res = await worker.fetch(
-      new Request("https://mamoru.lol/ops/preview", { headers: { cookie: `mamoru_list=${token}` } }),
+      new Request("https://mamoru.lol/ops/preview-frame", { headers: { cookie: `mamoru_list=${token}` } }),
       env,
     );
     expect(res.status).toBe(503);

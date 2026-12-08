@@ -113,12 +113,17 @@ import { DEFAULT_CAP_USDC, parseCapInput, usdc } from "./account-cap-model";
 import { appendCapOverride, CapConflict, CapOutcomeUnknown, CapTableMissing, newestOverrideOf, resolveAccountKey } from "./account-caps-store";
 import { checkCapConfirmToken, issueCapConfirmToken } from "./account-caps-confirm";
 import { archiveTarget } from "./archive";
+import { CSRF_REFUSED, feedbackSection, handleCreate, handleExport, handleList, handleStatus, listFeedback } from "./preview-feedback";
+import { renderShell, shellHeaders } from "./preview-shell";
 import { archiveBar, archiveSection } from "./ops-archive";
 import { handleLabAsk, handleLabCatalog, handleLabCreateJob, handleLabJobStatus, handleLabRun, handleLabRuns, handleLabThread, handleLabThreads, labSection } from "./ops-lab";
 import { handleLabRunner } from "./lab-runner";
 import {
+  isFramePath,
   isPreviewPath,
+  parsePreviewTarget,
   previewReturnUrl,
+  internalOnlyOnProd,
   proxyPreview,
   selfGate,
   withStagingMeta,
@@ -126,6 +131,8 @@ import {
 import { esc, normalizeEmail, sameSecret } from "./text";
 
 export interface Env {
+  /** Worker secret: comma-separated emails allowed into /ops. Unset = nobody. */
+  OPS_ALLOWED_EMAILS?: string;
   ASSETS: Fetcher;
   WAITLIST?: WaitlistKv;
   GOOGLE_CLIENT_ID?: string;
@@ -144,6 +151,9 @@ export interface Env {
   STAGING_URL?: string;
   STAGING_PROXY_SECRET?: string;
   STAGING_BASE_URL?: string;
+  // Separate Worker for pull request aliases (otto/mamoru-astro#66): its own origin and its own secret.
+  PREVIEWS_BASE_URL?: string;
+  PREVIEWS_PROXY_SECRET?: string;
   GIT_SHA?: string;
   DEPLOYED_AT?: string;
   // otto/mamoru-astro#28 (spec 008 phase 1): signs `/ops/lab/runner/*`. Never read anywhere near the /ops
@@ -404,7 +414,7 @@ function withNotice(view: SectionView, text: string, tone: "plain" | "bad" = "pl
 }
 
 /** Sections a stranger is sent to Google from, and returned to after signing in. */
-const SECTION_PATHS = new Set(["/ops", "/ops/yield", "/ops/accounts", "/ops/accounts/owners", "/ops/engine", "/ops/costs", "/ops/more", "/ops/mails", "/ops/infra", "/ops/experiments", "/ops/settings", "/ops/functions", "/ops/archive", "/ops/lab", "/ops/money", "/ops/money/funding", "/ops/money/registry", "/ops/engine/settings", "/ops/engine/functions"]);
+const SECTION_PATHS = new Set(["/ops", "/ops/yield", "/ops/accounts", "/ops/accounts/owners", "/ops/engine", "/ops/costs", "/ops/more", "/ops/mails", "/ops/infra", "/ops/experiments", "/ops/settings", "/ops/functions", "/ops/archive", "/ops/preview-feedback", "/ops/lab", "/ops/money", "/ops/money/funding", "/ops/money/registry", "/ops/engine/settings", "/ops/engine/functions"]);
 
 /**
  * otto/mamoru-astro#35: Engine (Status, Settings, Functions) and Money (Costs, Funding) replaced five sections.
@@ -570,7 +580,7 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
     if (!idToken) return toRoot(request, clear);
     const identity = await verifyIdToken(idToken, oauth.clientId, stored.nonce);
     if (!identity) return toRoot(request, clear);
-    if (!isAllowed(identity.email)) {
+    if (!isAllowed(identity.email, env.OPS_ALLOWED_EMAILS)) {
       // Only reachable after a completed Google sign-in. It names no section and holds no data.
       const denied = gateView({
         title: "This account does not have access",
@@ -602,7 +612,7 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
   if (!session) return notFound();
 
   // A stale session whose address was later removed from the allowlist ends here.
-  if (!isAllowed(session.email)) {
+  if (!isAllowed(session.email, env.OPS_ALLOWED_EMAILS)) {
     return notFound();
   }
 
@@ -626,7 +636,20 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
     return serveMock(request, env, mock);
   }
 
+  // The trusted shell of a preview: banner, CSRF token, the feedback calls. It never runs staged code.
   if (isPreviewPath(url.pathname) && (request.method === "GET" || request.method === "HEAD")) {
+    const target = parsePreviewTarget(url.pathname);
+    if (!target) return notFound();
+    // A long query is refused whole, never truncated (a cut signed query would silently change meaning).
+    if (url.search.length > 2000) return new Response("Query too long.", { status: 414, headers: { "cache-control": "no-store" } });
+    const rest = url.pathname.slice("/ops/preview".length) || "/";
+    const nonce = randomToken(16);
+    const html = renderShell({ alias: target.alias, csrf: session.csrf, rest, inner: target.inner, search: url.search, nonce });
+    return new Response(request.method === "HEAD" ? null : html, { status: 200, headers: shellHeaders(nonce) });
+  }
+  // The staged document itself, for the shell's sandboxed iframe. Same gate, no CSRF anywhere in it.
+  if (isFramePath(url.pathname) && (request.method === "GET" || request.method === "HEAD")) {
+    if (url.search.length > 2000) return new Response("Query too long.", { status: 414, headers: { "cache-control": "no-store" } });
     return proxyPreview(request, env, url);
   }
 
@@ -1072,6 +1095,34 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
     }
   }
 
+  // ---- Preview feedback (otto/mamoru-astro#66): notes pinned to staged previews, behind this same gate ----
+  const fields = (): Record<string, string> => {
+    const out: Record<string, string> = {};
+    if (form) for (const [k, v] of form.entries()) if (typeof v === "string") out[k] = v;
+    return out;
+  };
+  if (sectionPath === "/ops/preview-feedback" && request.method === "GET") {
+    return flashed(feedbackSection(env.MAMORU_DB ? await listFeedback(env.MAMORU_DB) : null, session.csrf));
+  }
+  if (sectionPath === "/ops/feedback" && request.method === "GET") {
+    return handleList(env.MAMORU_DB, url.searchParams.get("alias") ?? "", url.searchParams.get("path") ?? "");
+  }
+  if (url.pathname === "/ops/feedback/export.json" && request.method === "GET") {
+    return handleExport(env.MAMORU_DB);
+  }
+  if (sectionPath === "/ops/feedback" && request.method === "POST") {
+    if (!csrfOk) return CSRF_REFUSED();
+    return handleCreate(env.MAMORU_DB, session.email, fields());
+  }
+  const statusMatch = /^\/ops\/feedback\/([^/]+)\/status$/.exec(url.pathname);
+  if (statusMatch && request.method === "POST") {
+    if (!csrfOk) return CSRF_REFUSED();
+    const f = fields();
+    const res = await handleStatus(env.MAMORU_DB, statusMatch[1] ?? "", f);
+    if (f.back === "1" && res.ok) return new Response(null, { status: 303, headers: { location: "/ops/preview-feedback", "cache-control": "no-store" } });
+    return res;
+  }
+
   if (sectionPath === "/ops/archive" && request.method === "GET") {
     return flashed(archiveSection());
   }
@@ -1195,7 +1246,7 @@ async function hasOpsSession(request: Request, env: Env): Promise<boolean> {
   const oauth = oauthConfig(env);
   if (!oauth) return false;
   const session = await openSession(oauth.sessionSecret, request.headers.get("cookie"));
-  return Boolean(session && isAllowed(session.email));
+  return Boolean(session && isAllowed(session.email, env.OPS_ALLOWED_EMAILS));
 }
 
 /**
@@ -1353,7 +1404,13 @@ export default {
   async fetch(request: Request, env: Env, ctx?: Background): Promise<Response> {
     const blocked = await selfGate(request, env);
     if (blocked) return blocked;
-    return withStagingMeta(finish(await dispatch(request, env, ctx)), env);
+    if (internalOnlyOnProd(new URL(request.url).pathname, env)) {
+      // Same shape as any other 404 here: through finish/withStagingMeta, and no body on HEAD.
+      const nf = notFound();
+      const res = request.method === "HEAD" ? new Response(null, { status: 404, headers: nf.headers }) : nf;
+      return withStagingMeta(finish(res), env, request);
+    }
+    return withStagingMeta(finish(await dispatch(request, env, ctx)), env, request);
   },
 
   /** Cron: upserts today's metrics_daily row. The 00:05 UTC run also settles yesterday's DAU. */

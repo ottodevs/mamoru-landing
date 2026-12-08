@@ -63,20 +63,23 @@ describe("addresses", () => {
 
 describe("ops gate", () => {
   test("allowlist is exact and case-insensitive", () => {
-    expect(isAllowed("owner3@example.com")).toBe(true);
-    expect(isAllowed("owner@example.com")).toBe(true);
-    expect(isAllowed("member@example.com ")).toBe(true);
-    expect(isAllowed("member3@example.com")).toBe(true);
-    expect(isAllowed("member2@example.com")).toBe(true);
-    expect(isAllowed("owner2@example.com")).toBe(false);
-    expect(isAllowed("someone@example.com")).toBe(false);
-    expect(isAllowed("")).toBe(false);
+    const list = "ops.one@gmail.com, Ops.Two@example.org";
+    expect(isAllowed("ops.one@gmail.com", list)).toBe(true);
+    expect(isAllowed("opsone@gmail.com", list)).toBe(true);
+    expect(isAllowed("Ops.One@googlemail.com ", list)).toBe(true);
+    expect(isAllowed("ops.two@example.org", list)).toBe(true);
+    expect(isAllowed("opstwo@example.org", list)).toBe(false);
+    expect(isAllowed("ops.one+x@gmail.com", list)).toBe(false);
+    expect(isAllowed("someone@example.com", list)).toBe(false);
+    expect(isAllowed("", list)).toBe(false);
+    expect(isAllowed("ops.one@gmail.com", undefined)).toBe(false);
+    expect(isAllowed("ops.one@gmail.com", "")).toBe(false);
   });
 
   test("session round-trips and rejects a bad signature", async () => {
-    const token = await sealSession("k1", "owner3@example.com");
+    const token = await sealSession("k1", "ops.one@gmail.com");
     const ok = await openSession("k1", `mamoru_list=${token}`);
-    expect(ok?.email).toBe("owner3@example.com");
+    expect(ok?.email).toBe("ops.one@gmail.com");
     expect(ok?.csrf).toBeTruthy();
     expect(await openSession("k2", `mamoru_list=${token}`)).toBeNull();
     expect(await openSession("k1", `mamoru_list=${token}x`)).toBeNull();

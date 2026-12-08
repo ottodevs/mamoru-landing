@@ -37,11 +37,12 @@ async function opsEnv(db: D1Db | undefined) {
   const env: Env = {
     ASSETS: { fetch: async () => new Response("asset") } as unknown as Fetcher,
     GOOGLE_CLIENT_ID: "id",
+    OPS_ALLOWED_EMAILS: "ops.one@gmail.com",
     GOOGLE_CLIENT_SECRET: "secret",
     OPS_SESSION_SECRET: "k1",
     ...(db ? { MAMORU_DB: db } : {}),
   };
-  const sealed = await sealSession("k1", "owner3@example.com");
+  const sealed = await sealSession("k1", "ops.one@gmail.com");
   return { env, cookie: `mamoru_list=${sealed}` };
 }
 
@@ -150,7 +151,7 @@ describe("/ops/settings (spec 006)", () => {
     expect(done).toContain("Version 1 written for prod");
     const [v] = (await listVersions(db))!;
     expect(v!.settings).toEqual(DEPTH);
-    expect(v!.author).toBe("owner3@example.com");
+    expect(v!.author).toBe("ops.one@gmail.com");
     expect(v!.reason).toBe("test");
   });
 
@@ -423,7 +424,7 @@ describe('concurrent writers: property over every interleaving (spec 006, Sol ro
     if (when === 'after') await bWrite()
 
     const rows = (await listVersions(db, 500))!
-    const mine = rows.filter((r) => r.author === 'owner3@example.com')
+    const mine = rows.filter((r) => r.author === 'ops.one@gmail.com')
     const written = /Version (\d+) written/.exec(html)
     // Every response reports exactly what was committed.
     if (written) {

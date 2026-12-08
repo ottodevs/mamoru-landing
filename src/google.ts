@@ -25,12 +25,23 @@ function canonicalizeForAllowlist(email: string): string {
   return `${local}@${domain}`;
 }
 
-export const OPS_ALLOWLIST: ReadonlySet<string> = new Set(
-  ["owner3@example.com", "member@example.com"].map(canonicalizeForAllowlist),
-);
+/**
+ * The allowed addresses live in the Worker secret OPS_ALLOWED_EMAILS (comma-separated), never in the repo: it is
+ * public. Unset or empty means nobody gets in (fail closed).
+ */
+export function parseAllowlist(raw: string | undefined): ReadonlySet<string> {
+  return new Set(
+    (raw ?? "")
+      .split(",")
+      .map((e) => e.trim())
+      .filter((e) => e.includes("@"))
+      .map(canonicalizeForAllowlist),
+  );
+}
 
-export function isAllowed(email: string): boolean {
-  return OPS_ALLOWLIST.has(canonicalizeForAllowlist(email));
+export function isAllowed(email: string, allowed: string | undefined): boolean {
+  if (!email.trim()) return false;
+  return parseAllowlist(allowed).has(canonicalizeForAllowlist(email));
 }
 
 export type Identity = { email: string };

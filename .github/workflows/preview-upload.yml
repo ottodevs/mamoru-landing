@@ -1,0 +1,122 @@
+# Branch previews, step 2 of 2 (otto/mamoru-astro#68). Trusted: `workflow_run` always runs THIS file from the default
+# branch, and the `previews` environment only releases its secret to main. It never runs branch code: it checks out
+# main, takes the built static files from step 1, and uploads them with main's Worker and wrangler.toml as a preview
+# alias of the separate `mamoru-lol-previews` Worker. Seen at https://mamoru.lol/ops/preview/@<alias>/ (Google gate).
+name: preview-upload
+on:
+  workflow_run:
+    workflows: [preview-build]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upload:
+    # Only a push to this repository (a fork PR can name a workflow "preview-build" too).
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'preview/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: previews
+    # Queued, not cancelled: an older build finishing late must not cancel the tip's running upload (it then fails
+    # the tip check instead).
+    concurrency:
+      group: preview-upload-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    steps:
+      - id: alias
+        env:
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          alias="${BRANCH#preview/}"
+          # Cloudflare's alias rule (1-40 of [a-z0-9-], starts with a letter) plus the names the shell reserves.
+          if ! [[ "$alias" =~ ^[a-z][a-z0-9-]{0,39}$ ]]; then echo "::error::bad alias '$alias'"; exit 1; fi
+          case "$alias" in staging|main|prod|previews|www) echo "::error::reserved alias '$alias'"; exit 1;; esac
+          echo "name=$alias" >> "$GITHUB_OUTPUT"
+      # Before anything of main is on disk. The artifact is attacker-built, so it is fetched as a zip and extracted
+      # by a checker that refuses absolute paths, `..`, links and special entries (actions/download-artifact's
+      # extractor has had path traversal). Cloudflare config files in the assets (_redirects, _headers,
+      # .assetsignore) are refused too: a preview is static content only.
+      - name: Fetch and extract the artifact safely
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          DIST: ${{ runner.temp }}/dist
+          ZIP: ${{ runner.temp }}/preview-dist.zip
+        run: |
+          # Filtered by name on the server (no paging); a rerun can leave one per attempt: take the newest.
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=preview-dist&per_page=100" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
+          [ -n "$id" ] || { echo "::error::no preview-dist artifact on run $RUN_ID"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$ZIP"
+          python3 - "$ZIP" "$DIST" <<'PY'
+          import os, stat, sys, zipfile
+          zpath, dest = sys.argv[1], sys.argv[2]
+          root = os.path.realpath(dest)
+          os.makedirs(root, exist_ok=False)
+          total = 0
+          with zipfile.ZipFile(zpath) as z:
+              infos = z.infolist()
+              if len(infos) > 20000: sys.exit("too many entries")
+              for i in infos:
+                  n = i.filename
+                  mode = i.external_attr >> 16
+                  parts = n.replace("\\", "/").split("/")
+                  if n.startswith("/") or "\\" in n or ".." in parts or ":" in parts[0]: sys.exit(f"bad path {n!r}")
+                  if mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)): sys.exit(f"link or special entry {n!r}")
+                  base = parts[-1] if parts[-1] else (parts[-2] if len(parts) > 1 else "")
+                  if base in ("_redirects", "_headers", ".assetsignore", "_worker.js", "_routes.json"): sys.exit(f"config file in assets {n!r}")
+                  total += i.file_size
+                  if total > 200 * 1024 * 1024: sys.exit("artifact over 200 MB")
+                  target = os.path.realpath(os.path.join(root, n))
+                  if target != root and not target.startswith(root + os.sep): sys.exit(f"escapes {n!r}")
+              for i in infos:
+                  target = os.path.join(root, i.filename)
+                  if i.is_dir():
+                      os.makedirs(target, exist_ok=True); continue
+                  os.makedirs(os.path.dirname(target), exist_ok=True)
+                  with z.open(i) as src, open(target, "xb") as out:
+                      out.write(src.read())
+          if not os.path.isfile(os.path.join(root, "index.html")): sys.exit("no index.html")
+          PY
+          rm -f "$ZIP"
+      # A rerun of an old successful build must not replace a newer preview: upload only the branch tip.
+      - name: Check the build is the branch tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$(jq -rn --arg b "$BRANCH" '$b|@uri')" --jq .commit.sha)
+          [ "$tip" = "$SHA" ] || { echo "::error::$SHA is not the tip of $BRANCH ($tip); not uploading"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      - name: Upload preview alias
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ALIAS: ${{ steps.alias.outputs.name }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          DIST: ${{ runner.temp }}/dist
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          # Again right before the upload: a push during setup must not be overwritten by this older build. Uploads of
+          # one branch are serialized (concurrency group above).
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$(jq -rn --arg b "$BRANCH" '$b|@uri')" --jq .commit.sha)
+          [ "$tip" = "$SHA" ] || { echo "::error::$SHA is no longer the tip of $BRANCH; not uploading"; exit 1; }
+          bunx wrangler versions upload --env previews \
+            --assets "$DIST" \
+            --preview-alias "$ALIAS" \
+            --var "GIT_SHA:$SHA" \
+            --var "DEPLOYED_AT:$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --message "preview $ALIAS ${SHA:0:12}"
+          echo "https://mamoru.lol/ops/preview/@$ALIAS/" >> "$GITHUB_STEP_SUMMARY"
