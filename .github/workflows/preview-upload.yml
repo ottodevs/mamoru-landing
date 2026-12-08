@@ -45,8 +45,9 @@ jobs:
           DIST: ${{ runner.temp }}/dist
           ZIP: ${{ runner.temp }}/preview-dist.zip
         run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "preview-dist" and .expired == false)] | if length == 1 then .[0].id else empty end')
-          [ -n "$id" ] || { echo "::error::expected exactly one preview-dist artifact"; exit 1; }
+          # Filtered by name on the server (no paging); a rerun can leave one per attempt: take the newest.
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=preview-dist&per_page=100" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
+          [ -n "$id" ] || { echo "::error::no preview-dist artifact on run $RUN_ID"; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$ZIP"
           python3 - "$ZIP" "$DIST" <<'PY'
           import os, stat, sys, zipfile
@@ -103,7 +104,13 @@ jobs:
           ALIAS: ${{ steps.alias.outputs.name }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           DIST: ${{ runner.temp }}/dist
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
+          # Again right before the upload: a push during setup must not be overwritten by this older build. Uploads of
+          # one branch are serialized (concurrency group above, newer run cancels older).
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$(jq -rn --arg b "$BRANCH" '$b|@uri')" --jq .commit.sha)
+          [ "$tip" = "$SHA" ] || { echo "::error::$SHA is no longer the tip of $BRANCH; not uploading"; exit 1; }
           bunx wrangler versions upload --env previews \
             --assets "$DIST" \
             --preview-alias "$ALIAS" \
