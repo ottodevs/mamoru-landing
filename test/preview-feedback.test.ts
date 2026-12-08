@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { openSession, sealSession } from "../src/ops";
 import { OVERLAY_JS } from "../src/preview-overlay";
 import { RATE_MAX as SHELL_RATE_MAX, RATE_WINDOW_MS as SHELL_WINDOW, SHELL_PURE_JS, SHELL_JS } from "../src/preview-shell";
@@ -191,13 +188,6 @@ describe("preview alias routing", () => {
     expect(validAlias("staging")).toBe(true); // a note on the plain preview
     expect(validAlias("main")).toBe(false);
     expect(validAlias("www")).toBe(false);
-  });
-  test("the preview script refuses reserved aliases", async () => {
-    const proc = Bun.spawnSync(["bash", "scripts/preview-alias.sh", "previews", "main"], { stderr: "pipe" });
-    expect(proc.exitCode).toBe(2);
-    expect(proc.stderr.toString()).toContain("reserved");
-    const bad = Bun.spawnSync(["bash", "scripts/preview-alias.sh", "Bad_Name", "main"], { stderr: "pipe" });
-    expect(bad.exitCode).toBe(2);
   });
   test("alias origin comes from the previews host", () => {
     expect(aliasOrigin("https://mamoru-lol-previews.ottodevs.workers.dev", "pr-66")).toBe(
@@ -714,37 +704,29 @@ describe("round 2 hardening", () => {
     expect(SHELL_JS).toContain('p.set("path", pathOnly(current))');
   });
 
-  test("the preview script refuses a dirty main checkout, a bad alias and a reserved one", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pa-"));
-    try {
-      const sh = (cmd: string) => Bun.spawnSync(["bash", "-c", cmd], { stderr: "pipe", stdout: "pipe" });
-      sh(`mkdir -p ${dir}/scripts && cp scripts/preview-alias.sh ${dir}/scripts/ && cd ${dir} && git init -q -b main && git -c user.email=a@b -c user.name=t commit -q --allow-empty -m x && echo dirty > f`);
-      const run = (args: string) => Bun.spawnSync(["bash", `${dir}/scripts/preview-alias.sh`, ...args.split(" ")], { stderr: "pipe" });
-      const dirty = run("pr-1 HEAD --dry-run");
-      expect(dirty.exitCode).toBe(3);
-      expect(dirty.stderr.toString()).toContain("uncommitted");
-      expect(run("previews HEAD --dry-run").exitCode).toBe(2);
-      expect(run("Bad_Name HEAD --dry-run").exitCode).toBe(2);
-      expect(run("pr-1").exitCode).toBe(2);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-  test("the script builds the branch with an empty environment and uploads from main with --assets", async () => {
-    const src = await Bun.file("scripts/preview-alias.sh").text();
-    expect(src).toContain('--ro-bind /nix/store /nix/store --ro-bind /etc /etc');
-    expect(src).toContain('jail nonet "$wt" bun run build');
-    expect(src).toContain('jail net "$inst" bun install --frozen-lockfile --ignore-scripts');
-    expect(src).toContain('dist/ contains symlinks');
-    expect(src).toContain('--bind "$dir" "$dir" --bind "$tmp/home" "$tmp/home"');
-    expect(src).toContain('-p MemoryMax=4G -p TasksMax=1024');
-    expect(src).toContain('must be a regular file in the branch');
-    expect(src).toContain('--assets "$out"');
-    expect(src).toContain("changed during the branch build");
-    expect(src).toContain("--ignore-scripts");
-    expect(src).not.toContain("--assets \"$wt/dist\"");
-    expect(src).toContain("--env previews");
-    expect(src).not.toContain("worktree prune");
+  test("branch previews: the build job has no secrets, the upload job runs main with an environment-gated token", async () => {
+    const build = await Bun.file(".github/workflows/preview-build.yml").text();
+    expect(build).toMatch(/push:\s*\n\s*branches: \["preview\/\*\*"\]/);
+    expect(build).not.toMatch(/secrets\.|pull_request|environment:/);
+    expect(build).toContain("permissions:\n  contents: read");
+    expect(build).toContain("bun install --frozen-lockfile --ignore-scripts");
+    expect(build).toContain("persist-credentials: false");
+    const up = await Bun.file(".github/workflows/preview-upload.yml").text();
+    expect(up).toContain("workflow_run:");
+    expect(up).toContain("github.event.workflow_run.event == 'push'");
+    expect(up).toContain("github.event.workflow_run.head_repository.full_name == github.repository");
+    expect(up).toContain("environment: previews");
+    expect(up).toContain("ref: ${{ github.event.repository.default_branch }}");
+    expect(up).toContain('--assets "$DIST"');
+    expect(up).toContain("--env previews");
+    expect(up).toContain("staging|main|prod|previews|www)");
+    expect(up).not.toContain("head_sha }}\n          persist");
+    // The alias rule in the workflow is the one the shell enforces.
+    const rule = /^[a-z][a-z0-9-]{0,39}$/;
+    expect(up).toContain("^[a-z][a-z0-9-]{0,39}$");
+    for (const a of ["pr-66", "v8-review"]) expect(rule.test(a) && validAlias(a)).toBe(true);
+    for (const a of ["Bad_Name", "9x", "a".repeat(41)]) expect(rule.test(a)).toBe(false);
+    expect(await Bun.file("scripts/preview-alias.sh").exists()).toBe(false);
     expect(await Bun.file("wrangler.toml").text()).toMatch(/\[env\.staging\][\s\S]*?preview_urls = false/);
   });
 });

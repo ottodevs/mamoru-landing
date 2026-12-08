@@ -1,0 +1,31 @@
+# Branch previews, step 1 of 2 (otto/mamoru-astro#68): build a `preview/<alias>` branch on a GitHub runner.
+# Untrusted: this job runs the branch's own code, so it gets NO secrets and a read-only token. It only produces a
+# dist/ artifact. Step 2 (preview-upload.yml) runs from main and uploads that artifact to the previews Worker.
+name: preview-build
+on:
+  push:
+    branches: ["preview/**"]
+permissions:
+  contents: read
+concurrency:
+  group: preview-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-dist
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
