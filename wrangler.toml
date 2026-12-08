@@ -113,7 +113,7 @@ SHOW_EMAIL_FORM = "false"
 
 # --- Preview aliases (otto/mamoru-astro#66) ---------------------------------
 # Pull request branches are uploaded as versions of THIS Worker, never of
-# mamoru-lol-staging, with `scripts/preview-alias.sh <alias>` (coordinator only).
+# mamoru-lol-staging, by .github/workflows/preview-upload.yml (otto/mamoru-astro#68).
 # A branch's code can read every secret and binding of the Worker it runs on, so
 # this one has none: no bindings of any kind, no cron, workers.dev only, its own
 # PREVIEWS_PROXY_SECRET (`wrangler secret put PREVIEWS_PROXY_SECRET --env previews`;

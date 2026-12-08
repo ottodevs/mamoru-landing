@@ -68,19 +68,22 @@ it runs on, so pull request branches never run on `mamoru-lol-staging`, and neve
 Worker (`mamoru-lol-previews`, wrangler env `previews`: no bindings, no cron, workers.dev only, its own
 `PREVIEWS_PROXY_SECRET`, prod holds the same value) always runs the code and config from `main`; a branch contributes
 only its built static assets. A leaked previews secret exposes only other preview builds, never staging or prod.
-Aliases are uploaded only by the coordinator:
+Aliases are built and uploaded by GitHub Actions, never on a dev or coordinator host (otto/mamoru-astro#68). Push a
+branch named `preview/<alias>`:
 
-```bash
-scripts/preview-alias.sh pr-66 origin/feat/66-x [--dry-run]
-```
+- `preview-build.yml` (untrusted) runs on that push with a read-only token and no secrets, builds the branch
+  (`bun install --frozen-lockfile --ignore-scripts`, `bun run build`) and stores `dist/` as an artifact.
+- `preview-upload.yml` (trusted) runs from `main` on `workflow_run`, only for pushes to this repository. It checks out
+  `main`, checks the artifact is plain files (no links, under 200 MB, has `index.html`) and runs
+  `wrangler versions upload --env previews --assets <artifact> --preview-alias <alias>`: the branch's wrangler.toml and
+  `src/` are never read. Its `CLOUDFLARE_API_TOKEN` lives in the GitHub environment `previews`, whose deployment rule
+  only allows `main`, so a branch that edits the workflows cannot read it.
 
-The script refuses unless this checkout is clean and at origin/main. It checks the branch out into a temp worktree,
-builds it with an empty environment (`env -i`, temp HOME, dependencies with `--ignore-scripts`: no `CLOUDFLARE_*`, no
-tokens), then uploads from this checkout with `wrangler versions upload --env previews --assets <tmp>/dist --preview-alias
-pr-66 ...`: the branch's wrangler.toml and `src/` are never read. The temp worktree is removed by path (never a blanket
-prune). A build is still arbitrary code running as you: run it where nothing else of value is readable.
+One-time setup: `wrangler deploy --env previews` from `main` (a fresh Worker refuses `versions upload`), the secret
+`PREVIEWS_PROXY_SECRET` with the same value on prod and previews, and in GitHub the `previews` environment (branch
+rule `main`, secret `CLOUDFLARE_API_TOKEN` with Workers Scripts edit, variable `CLOUDFLARE_ACCOUNT_ID`).
 
-Seen at `https://mamoru.lol/ops/preview/@pr-66/`; prod fetches `https://pr-66-mamoru-lol-previews.<account>.workers.dev`
+A branch `preview/pr-66` is seen at `https://mamoru.lol/ops/preview/@pr-66/`; prod fetches `https://pr-66-mamoru-lol-previews.<account>.workers.dev`
 (from `PREVIEWS_BASE_URL`). The alias is `[a-z0-9-]{1,40}` (Cloudflare also wants a leading letter); `staging`, `main`,
 `prod`, `previews` and `www` are reserved. Plain `/ops/preview/...` means the `staging` deployment. The staging env has
 `preview_urls = false`. **Deploy note:** an earlier revision of this branch told people to upload aliases to staging, and
