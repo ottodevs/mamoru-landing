@@ -4,6 +4,7 @@ interface Props {
   title?: string;
   description?: string;
   canonical?: string;
+  noindex?: boolean;
   /** Browser chrome and overscroll tint; the landing on Kami A passes its paper colour. */
   themeColor?: string;
 }
@@ -11,6 +12,7 @@ const {
   title = "Mamoru.lol",
   description = "Savings, automated.",
   canonical,
+  noindex = false,
   themeColor = "#F8F5EF",
 } = Astro.props;
 ---
@@ -20,6 +22,7 @@ const {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex" />}
     {canonical && <link rel="canonical" href={canonical} />}
     {canonical && <meta property="og:title" content={title} />}
     {canonical && <meta property="og:description" content={description} />}
