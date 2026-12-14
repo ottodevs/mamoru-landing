@@ -64,9 +64,10 @@ export const V4 = {
       { n: "03", title: "Compounding yield", body: "Earned USDC keeps working automatically." },
     ],
     // Brais, 14 Dec: one account through the three scenes, 0 → 10,500.00 → 10,518.40 (a harvest, accelerated).
-    s1: { signed: "Signed in with Passkey", deposit: "+ 10,500.00 USDC", network: "Base network", credited: "Credited", from: 0, to: 10500 },
-    s2: { balance: 10500, live: "Engine active · Auto-managing", days: "Day", total: 30 },
-    s3: { earned: "+ 18.40 USDC yield earned", from: 10500, to: 10518.4, withdraw: "Withdraw anytime" },
+    // Each scene's time bar: what it is doing, in order (Brais, 14 Dec: if one scene has a time bar, all do).
+    s1: { phases: ["Signing in", "Sending", "Credited"], signed: "Signed in with Passkey", deposit: "+ 10,500.00 USDC", network: "Base network", credited: "Credited", from: 0, to: 10500 },
+    s2: { phases: ["Day 1 · Spreading", "Day 15 · Rebalancing", "Day 30 · Balanced"], balance: 10500, live: "Engine active · Auto-managing", days: "Day", total: 30 },
+    s3: { phases: ["Collecting", "Added to balance", "Keeps working"], earned: "+ 18.40 USDC yield earned", from: 10500, to: 10518.4, withdraw: "Withdraw anytime" },
     unit: "USDC",
     balance: "Balance",
     play: "Play",
