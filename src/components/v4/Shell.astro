@@ -44,18 +44,25 @@ const f = V4.footer;
     </main>
 
     <footer class="v4-foot">
-      <nav class="v4-foot-links" aria-label="Footer">
-        {f.links.map((l) => <a href={l.href}>{l.label}</a>)}
-      </nav>
-      <p class="v4-sign">
-        <img src="/seal-mamoru.png" width="36" height="36" alt="" />
-        <span>{f.name}</span>
-      </p>
-      <p class="v4-foot-line">{f.line}</p>
-      <div class="v4-foot-small">
-        <a href={f.licence.href} target="_blank" rel="noopener noreferrer">{f.licence.label}</a>
-        {f.legal.map((l) => <a href={l.href}>{l.label}</a>)}
-        <a href={f.x.href} target="_blank" rel="noopener noreferrer">{f.x.handle}</a>
+      <div class="v4-foot-in">
+        <div class="v4-foot-row">
+          <a class="v4-brand" href={HOME} aria-label="Mamoru, home">
+            <img src="/mark-two-stones.png" width="36" height="36" alt="" />
+            <span>{f.name}</span>
+          </a>
+          <p class="v4-foot-line">{f.line}</p>
+          <div class="v4-foot-right">
+            <a href={f.x.href} target="_blank" rel="noopener noreferrer" aria-label={`${f.x.handle} on X`}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
+              <span>{f.x.handle}</span>
+            </a>
+            <img src="/seal-mamoru.png" width="36" height="36" alt="" />
+          </div>
+        </div>
+        <div class="v4-foot-small">
+          <a href={f.licence.href} target="_blank" rel="noopener noreferrer">{f.licence.label}</a>
+          <nav aria-label="Legal">{f.legal.map((l) => <a href={l.href}>{l.label}</a>)}</nav>
+        </div>
       </div>
     </footer>
   </div>

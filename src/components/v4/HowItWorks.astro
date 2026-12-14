@@ -1,101 +1,104 @@
 ---
-// "How it works": a three-step storyboard that plays on its own (and stops for reduced motion or on a click),
-// then "+ Under the hood" for the technical detail.
+// "How it works" (Brais, 14 Dec): a wide viewer with three simplified, animated app states, driven by the three steps
+// under it. Auto-advance ~4.8 s with a progress line on the active step's top edge; a click jumps there and pauses;
+// hovering a step pauses. "+ Under the hood" below, closed.
 import { V4 } from "../../v4-copy";
 
 const h = V4.how;
 const u = V4.hood;
+const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 ---
 <section class="v4-sec" id="how" aria-labelledby="how-title">
   <p class="kicker">{h.kicker}</p>
   <h2 id="how-title" class="v4-h2">{h.title}</h2>
 
-  <div class="story" data-story>
-    <ol class="story-steps" role="tablist" aria-label={h.kicker}>
+  <div class="story" data-story style={`--step-ms:${h.stepMs}ms`}>
+    <div class="viewer">
+      <p class="tag">{h.label}</p>
+      <button type="button" class="pp" data-toggle data-play={h.play} data-pause={h.pause}>{h.pause}</button>
+
+      <!-- 01 Deposit USDC -->
+      <div class="scene" id="scene-0" role="tabpanel" aria-labelledby="step-0" data-scene="0">
+        <div class="ui">
+          <p class="row signed"><span class="ok" aria-hidden="true">✓</span>{h.s1.signed}</p>
+          <div class="row dep">
+            <span class="coin" aria-hidden="true">$</span>
+            <span class="dep-t"><b>{h.s1.deposit}</b><small>{h.s1.network}</small></span>
+            <span class="badge">{h.s1.credited}</span>
+          </div>
+          <div class="bal">
+            <p class="lbl">{h.balance}</p>
+            <p class="num"><span data-count data-from={h.s1.from} data-to={h.s1.to} data-delay="1700">{fmt(h.s1.to)}</span><i>{h.unit}</i></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 02 Automated allocation -->
+      <div class="scene" id="scene-1" role="tabpanel" aria-labelledby="step-1" data-scene="1" hidden>
+        <div class="ui">
+          <div class="s2-head">
+            <div>
+              <p class="lbl">{h.balance}</p>
+              <p class="num">{fmt(h.s2.balance)}<i>{h.unit}</i></p>
+            </div>
+            <p class="live"><span class="dot" aria-hidden="true"></span>{h.s2.live}</p>
+          </div>
+          <div class="bars" aria-hidden="true">
+            <span class="b b1"><i></i></span>
+            <span class="b b2"><i></i></span>
+            <span class="b b3"><i></i></span>
+          </div>
+          <div class="clock" aria-hidden="true">
+            <span class="track"><i></i></span>
+            <span class="day">{h.s2.days} <b data-count data-from="1" data-to={h.s2.total} data-int data-delay="300" data-ms="3800">{h.s2.total}</b></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 03 Compounding yield -->
+      <div class="scene" id="scene-2" role="tabpanel" aria-labelledby="step-2" data-scene="2" hidden>
+        <div class="ui">
+          <p class="toast"><span class="coin sm" aria-hidden="true">$</span>{h.s3.earned}</p>
+          <div class="s3-main">
+            <div class="bal">
+              <p class="lbl">{h.balance}</p>
+              <p class="num"><span data-count data-from={h.s3.from} data-to={h.s3.to} data-delay="1300">{fmt(h.s3.to)}</span><i>{h.unit}</i></p>
+            </div>
+            <svg class="spark" viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true">
+              <path class="base" d="M0,62 L40,60 L80,61 L120,58 L160,59 L200,57" />
+              <path class="up" d="M200,57 L240,48 L300,30" pathLength="1" />
+            </svg>
+          </div>
+          <span class="wd">{h.s3.withdraw}</span>
+        </div>
+      </div>
+    </div>
+
+    <ol class="steps" role="tablist" aria-label={h.kicker}>
       {h.steps.map((s, i) => (
         <li role="presentation">
-          <button
-            type="button"
-            role="tab"
-            id={`step-${i}`}
-            aria-controls={`scene-${i}`}
-            aria-selected={i === 0 ? "true" : "false"}
-            tabindex={i === 0 ? 0 : -1}
-            data-step={i}
-          >
+          <button type="button" role="tab" id={`step-${i}`} aria-controls={`scene-${i}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1} data-step={i}>
+            <span class="bar" aria-hidden="true"><i></i></span>
             <span class="n">{s.n}</span>
             <span class="t">{s.title}</span>
-            <span class="b">{s.body}</span>
-            <span class="bar" aria-hidden="true"><i></i></span>
+            <span class="d">{s.body}</span>
           </button>
         </li>
       ))}
     </ol>
-
-    <div class="stage">
-      {h.steps.map((s, i) => (
-        <div class={`scene scene-${s.scene}`} id={`scene-${i}`} role="tabpanel" aria-labelledby={`step-${i}`} hidden={i !== 0} data-scene={i}>
-          {s.scene === "deposit" && (
-            <div class="art" aria-hidden="true">
-              <span class="coin drop">$</span>
-              <span class="box"><span class="box-label">Your account</span></span>
-            </div>
-          )}
-          {s.scene === "work" && (
-            <div class="art" aria-hidden="true">
-              <span class="col c1"></span>
-              <span class="col c2"></span>
-              <span class="col c3"></span>
-              <span class="pulse"></span>
-            </div>
-          )}
-          {s.scene === "yield" && (
-            <div class="art" aria-hidden="true">
-              <span class="coin small y1">$</span>
-              <span class="coin small y2">$</span>
-              <span class="coin small y3">$</span>
-              <span class="grow"><i></i></span>
-            </div>
-          )}
-          <p class="cap"><span class="n">{s.n}</span> {s.title}</p>
-        </div>
-      ))}
-      <button type="button" class="playpause" data-toggle data-play={h.play} data-pause={h.pause}>{h.pause}</button>
-    </div>
   </div>
 
   <details class="hood">
     <summary><span class="plus" aria-hidden="true"></span>{u.summary}</summary>
     <div class="hood-in">
-      <p class="hood-intro">{u.intro}</p>
-      <div class="hood-grid">
-        {u.blocks.map((b) => (
-          <div class="hood-block">
-            <h3>{b.title}</h3>
-            {"rows" in b && b.rows && (
-              <table>
-                <tbody>
-                  {b.rows.map((r) => (
-                    <tr>
-                      <th scope="row">{r.pct}</th>
-                      <td><strong>{r.name}</strong> {r.what}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            {"note" in b && b.note && <p>{b.note}</p>}
-            {"text" in b && b.text && <p>{b.text}</p>}
-          </div>
-        ))}
-        <div class="hood-block soon">
-          <h3>{u.record.title}</h3>
-          <p>{u.record.text}</p>
-        </div>
-      </div>
-      <p class="hood-links">
-        {u.links.map((l) => <a href={l.href}>{l.label} →</a>)}
-      </p>
+      <table>
+        <tbody>
+          {u.rows.map((r) => (
+            <tr><th scope="row">{r.pct}</th><td><strong>{r.name}</strong> {r.what}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      <p>{u.note}</p>
     </div>
   </details>
 </section>
@@ -106,40 +109,84 @@ const u = V4.hood;
     const tabs = [...root.querySelectorAll<HTMLButtonElement>("[data-step]")];
     const scenes = [...root.querySelectorAll<HTMLElement>("[data-scene]")];
     const toggle = root.querySelector<HTMLButtonElement>("[data-toggle]")!;
-    const STEP_MS = 5200;
+    const STEP = parseInt(getComputedStyle(root).getPropertyValue("--step-ms")) || 4800;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let at = 0;
     let timer = 0;
-    let playing = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let started = 0;
+    let left = STEP;
+    let playing = !reduced;
+    let hovering = false;
+    let visible = false;
+    const raf: number[] = [];
+
+    const fmt = (n: number, int: boolean) =>
+      int ? String(Math.round(n)) : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    // Count a figure from data-from to data-to, after data-delay, over data-ms (ease-out).
+    const count = (el: HTMLElement) => {
+      const from = Number(el.dataset.from), to = Number(el.dataset.to), int = "int" in el.dataset;
+      const delay = Number(el.dataset.delay ?? 0), ms = Number(el.dataset.ms ?? 1200);
+      if (reduced) return void (el.textContent = fmt(to, int));
+      el.textContent = fmt(from, int);
+      const t0 = performance.now() + delay;
+      const step = (t: number) => {
+        const k = Math.min(1, Math.max(0, (t - t0) / ms));
+        const e = "int" in el.dataset ? k : 1 - Math.pow(1 - k, 3);
+        el.textContent = fmt(from + (to - from) * e, int);
+        if (k < 1) raf.push(requestAnimationFrame(step));
+      };
+      raf.push(requestAnimationFrame(step));
+    };
+
     const show = (i: number) => {
       at = i;
+      raf.splice(0).forEach(cancelAnimationFrame);
       tabs.forEach((t, j) => {
         t.setAttribute("aria-selected", String(j === i));
         t.tabIndex = j === i ? 0 : -1;
-        t.classList.toggle("done", j < i);
       });
-      scenes.forEach((s, j) => (s.hidden = j !== i));
-      root.style.setProperty("--step-ms", `${STEP_MS}ms`);
-      root.classList.remove("run");
+      scenes.forEach((s, j) => {
+        s.hidden = j !== i;
+        s.classList.remove("on");
+      });
+      void scenes[i].offsetWidth; // restart the scene's CSS animations
+      scenes[i].classList.add("on");
+      scenes[i].querySelectorAll<HTMLElement>("[data-count]").forEach(count);
+      left = STEP;
+      root.classList.remove("tick");
       void root.offsetWidth;
-      if (playing) root.classList.add("run");
+      schedule();
     };
-    const tick = () => {
+    const running = () => playing && !hovering && visible;
+    const schedule = () => {
       window.clearTimeout(timer);
-      if (playing) timer = window.setTimeout(() => (show((at + 1) % tabs.length), tick()), STEP_MS);
+      root.classList.toggle("tick", running());
+      root.classList.toggle("held", !running());
+      if (!running()) return;
+      started = performance.now();
+      timer = window.setTimeout(() => show((at + 1) % tabs.length), left);
+    };
+    const hold = () => {
+      if (root.classList.contains("tick")) left = Math.max(0, left - (performance.now() - started));
+      window.clearTimeout(timer);
+      root.classList.remove("tick");
+      root.classList.add("held");
     };
     const setPlaying = (p: boolean) => {
       playing = p;
       toggle.textContent = p ? toggle.dataset.pause! : toggle.dataset.play!;
-      root.classList.toggle("run", p);
-      root.classList.toggle("paused", !p);
-      tick();
+      if (p) schedule();
+      else hold();
     };
-    tabs.forEach((t, i) =>
+
+    tabs.forEach((t, i) => {
       t.addEventListener("click", () => {
         setPlaying(false);
         show(i);
-      }),
-    );
+      });
+      t.addEventListener("mouseenter", () => ((hovering = true), hold()));
+      t.addEventListener("mouseleave", () => ((hovering = false), schedule()));
+    });
     root.addEventListener("keydown", (e) => {
       if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
       const n = (at + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
@@ -148,335 +195,440 @@ const u = V4.hood;
       tabs[n].focus();
     });
     toggle.addEventListener("click", () => setPlaying(!playing));
-    // Play only while it is on screen.
     new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) window.clearTimeout(timer);
-      else if (playing) (show(at), tick());
-    }, { threshold: 0.35 }).observe(root);
+      const was = visible;
+      visible = e.isIntersecting;
+      if (visible && !was) show(at);
+      else if (!visible) hold();
+    }, { threshold: 0.3 }).observe(root);
     setPlaying(playing);
-    show(0);
   }
 </script>
 
 <style>
   .story {
-    display: grid;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-    gap: 2rem;
-    margin-top: 2.5rem;
-    align-items: stretch;
+    margin-top: 2.25rem;
   }
-  .story-steps {
+
+  /* The viewer: wide, editorial, a light tonal plate like the app's chart. */
+  .viewer {
+    position: relative;
+    height: clamp(20rem, 34vw, 26rem);
+    border: 1px solid var(--ink);
+    background: rgba(233, 227, 213, 0.5);
+    overflow: hidden;
+  }
+  .tag {
+    position: absolute;
+    top: 1rem;
+    left: 1.25rem;
+    margin: 0;
+    z-index: 2;
+    font: 0.64rem/1 var(--font-mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #7a5a1c;
+    background: #f1e4c4;
+    border: 1px solid #d9c08a;
+    padding: 0.4rem 0.55rem;
+  }
+  .pp {
+    position: absolute;
+    top: 1rem;
+    right: 1.25rem;
+    z-index: 2;
+    font: 0.64rem/1 var(--font-mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--ink);
+    padding: 0.3rem 0;
+    cursor: pointer;
+    color: var(--ink);
+  }
+  .scene {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 3.5rem 1.25rem 1.5rem;
+  }
+  .scene[hidden] {
+    display: none;
+  }
+  .scene.on {
+    animation: fadein 0.45s ease-out both;
+  }
+  .ui {
+    position: relative;
+    width: min(34rem, 100%);
+    background: var(--paper);
+    border: 1px solid var(--ink);
+    box-shadow: 6px 6px 0 var(--ink);
+    padding: 1.5rem 1.6rem;
+  }
+  .lbl {
+    margin: 0;
+    font: 700 0.66rem/1 var(--font-mono);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+  .num {
+    margin: 0.5rem 0 0;
+    font-size: clamp(2.2rem, 4.6vw, 3.3rem);
+    line-height: 1;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .num i {
+    font: normal 0.85rem var(--font-mono);
+    letter-spacing: 0.1em;
+    margin-left: 0.5rem;
+  }
+  .coin {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 50%;
+    background: var(--emerald);
+    color: var(--paper);
+    font: 700 1rem/1 var(--font-mono);
+  }
+  .coin.sm {
+    width: 1.6rem;
+    height: 1.6rem;
+    font-size: 0.75rem;
+  }
+
+  /* 01 */
+  .row {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .signed {
+    font: 0.8rem/1 var(--font-mono);
+    letter-spacing: 0.04em;
+    color: var(--emerald);
+  }
+  .ok {
+    display: grid;
+    place-items: center;
+    width: 1.4rem;
+    height: 1.4rem;
+    border-radius: 50%;
+    border: 1.5px solid var(--emerald);
+    font-size: 0.75rem;
+  }
+  .dep {
+    margin-top: 1rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--wash);
+    background: #f8f5ef;
+  }
+  .dep-t {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    flex: 1;
+  }
+  .dep-t b {
+    white-space: nowrap;
+    font-weight: 400;
+    font-size: 1.15rem;
+    color: var(--emerald);
+  }
+  .dep-t small {
+    font: 0.68rem/1 var(--font-mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--stone);
+  }
+  .badge {
+    font: 0.62rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--emerald);
+    border: 1px solid #a9b8ae;
+    background: rgba(47, 93, 80, 0.08);
+    padding: 0.35rem 0.5rem;
+  }
+  .scene .bal {
+    margin-top: 1.25rem;
+  }
+  .on .signed {
+    animation: rise 0.5s ease-out 0.2s both;
+  }
+  .on .dep {
+    animation: slidein 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.9s both;
+  }
+  .on .badge {
+    animation: pop 0.35s ease-out 2.9s both;
+  }
+
+  /* 02 */
+  .s2-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .live {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font: 0.7rem/1 var(--font-mono);
+    letter-spacing: 0.08em;
+    color: var(--emerald);
+    border: 1px solid #a9b8ae;
+    border-radius: 999px;
+    padding: 0.45rem 0.7rem;
+  }
+  .dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--emerald);
+    animation: blink 1.4s ease-in-out infinite;
+  }
+  .bars {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.75rem;
+    align-items: end;
+    height: 8.5rem;
+    margin-top: 1.25rem;
+    border-bottom: 1px solid var(--ink);
+  }
+  .b {
+    position: relative;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+  }
+  .b i {
+    display: block;
+    width: 100%;
+    border: 1px solid var(--ink);
+    border-bottom: 0;
+    background: #dfe6e2;
+    height: var(--h);
+  }
+  .b1 i { --h: 92%; background: #d5e0d9; }
+  .b2 i { --h: 46%; background: #e6dfcd; }
+  .b3 i { --h: 46%; background: #dde3de; }
+  .on .b1 i { animation: wob1 3.8s ease-in-out 0.3s both; }
+  .on .b2 i { animation: wob2 3.8s ease-in-out 0.3s both; }
+  .on .b3 i { animation: wob3 3.8s ease-in-out 0.3s both; }
+  .clock {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.85rem;
+    font: 0.68rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--stone);
+  }
+  .track {
+    flex: 1;
+    height: 2px;
+    background: var(--wash);
+  }
+  .track i {
+    display: block;
+    height: 100%;
+    width: 100%;
+    background: var(--emerald);
+  }
+  .on .track i {
+    animation: grow 3.8s linear 0.3s both;
+  }
+  .day b {
+    display: inline-block;
+    min-width: 1.4rem;
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  /* 03 */
+  .toast {
+    position: absolute;
+    top: -1.1rem;
+    right: 1.25rem;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: var(--paper);
+    border: 1px solid var(--emerald);
+    color: var(--emerald);
+    font: 0.78rem/1 var(--font-mono);
+    padding: 0.45rem 0.75rem 0.45rem 0.45rem;
+    box-shadow: 0 10px 24px -14px rgba(15, 15, 14, 0.5);
+  }
+  .on .toast {
+    animation: drop 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.5s both;
+  }
+  .s3-main {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 1.25rem;
+    align-items: end;
+  }
+  .s3-main .bal {
+    margin-top: 0.5rem;
+  }
+  .spark {
+    width: 100%;
+    height: 4.5rem;
+    overflow: visible;
+  }
+  .spark path {
+    fill: none;
+    stroke: var(--emerald);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+  }
+  .spark .base {
+    opacity: 0.55;
+  }
+  .spark .up {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+  .on .spark .up {
+    animation: draw 1.2s ease-out 1.3s both;
+  }
+  .wd {
+    display: inline-flex;
+    align-items: center;
+    height: 2.5rem;
+    padding: 0 1rem;
+    margin-top: 1.25rem;
+    border: 1.5px solid var(--ink);
+    border-bottom-width: 4px;
+    background: #e6dfd0;
+    font: 0.72rem/1 var(--font-mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+  .on .wd {
+    animation: rise 0.5s ease-out 2.7s both;
+  }
+
+  /* Steps: three equal columns under the viewer; the progress line runs on the active card's top edge. */
+  .steps {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 0.75rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 1px solid var(--ink);
+    border-top: 0;
   }
-  .story-steps button {
+  .steps li + li {
+    border-left: 1px solid var(--wash);
+  }
+  .steps button {
     all: unset;
     box-sizing: border-box;
-    display: grid;
-    grid-template-columns: 2.5rem 1fr;
-    gap: 0.25rem 0.75rem;
-    width: 100%;
-    padding: 1.1rem 1.25rem 1.2rem;
-    border: 1px solid var(--wash);
-    background: rgba(244, 240, 230, 0.6);
-    cursor: pointer;
     position: relative;
-    transition: border-color 0.2s, background 0.2s;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    width: 100%;
+    height: 100%;
+    padding: 1.35rem 1.4rem 1.5rem;
+    cursor: pointer;
+    background: rgba(244, 240, 230, 0.55);
+    transition: background 0.2s;
   }
-  .story-steps button:hover {
-    border-color: var(--stone);
+  .steps button:hover {
+    background: rgba(244, 240, 230, 0.9);
   }
-  .story-steps button:focus-visible {
+  .steps button:focus-visible {
     outline: 2px solid var(--emerald);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
-  .story-steps button[aria-selected="true"] {
-    border-color: var(--ink);
+  .steps [aria-selected="true"] {
     background: var(--paper);
   }
-  .story-steps .n {
-    grid-row: span 2;
-    font: 0.8rem/1.6 var(--font-mono);
-    letter-spacing: 0.1em;
-    color: var(--stone);
-  }
-  .story-steps [aria-selected="true"] .n {
-    color: var(--emerald);
-  }
-  .story-steps .t {
-    font-size: 1.2rem;
-    line-height: 1.3;
-  }
-  .story-steps .b {
-    font: 0.82rem/1.55 var(--font-mono);
-    color: #4a4740;
-  }
-  .story-steps .bar {
+  .steps .bar {
     position: absolute;
+    top: -1px;
     left: 0;
     right: 0;
-    bottom: 0;
-    height: 2px;
+    height: 3px;
     background: transparent;
   }
-  .story-steps .bar i {
+  .steps .bar i {
     display: block;
     height: 100%;
     width: 0;
     background: var(--emerald);
   }
-  .story-steps .done .bar i {
+  .story.tick [aria-selected="true"] .bar i {
+    animation: fill var(--step-ms) linear forwards;
+  }
+  .story.held [aria-selected="true"] .bar i {
     width: 100%;
   }
-  .story.run [aria-selected="true"] .bar i {
-    animation: fill var(--step-ms, 5s) linear forwards;
-  }
-  .story.paused [aria-selected="true"] .bar i {
-    width: 100%;
-  }
-
-  .stage {
-    position: relative;
-    border: 1px solid var(--wash);
-    background: rgba(233, 227, 213, 0.45);
-    min-height: 22rem;
-    display: grid;
-  }
-  .scene {
-    display: grid;
-    grid-template-rows: 1fr auto;
-    padding: 1.5rem;
-  }
-  .scene[hidden] {
-    display: none;
-  }
-  .cap {
-    margin: 0;
-    font-size: 1.05rem;
-  }
-  .cap .n {
-    font: 0.8rem var(--font-mono);
-    color: var(--emerald);
-    margin-right: 0.4rem;
-  }
-  .playpause {
-    position: absolute;
-    right: 1rem;
-    bottom: 1.1rem;
-    font: 0.68rem/1 var(--font-mono);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    background: none;
-    border: 0;
-    border-bottom: 1px solid var(--ink);
-    padding: 0.2rem 0;
-    cursor: pointer;
-    color: var(--ink);
-  }
-
-  .art {
-    position: relative;
-    height: 15rem;
-  }
-  .coin {
-    position: absolute;
-    display: grid;
-    place-items: center;
-    width: 3.2rem;
-    height: 3.2rem;
-    border-radius: 50%;
-    background: var(--emerald);
-    color: var(--paper);
-    font: 700 1.2rem/1 var(--font-mono);
-    box-shadow: 3px 3px 0 var(--ink);
-  }
-  .coin.small {
-    width: 2rem;
-    height: 2rem;
-    font-size: 0.8rem;
-    box-shadow: 2px 2px 0 var(--ink);
-  }
-  .box {
-    position: absolute;
-    left: 50%;
-    bottom: 0.5rem;
-    width: 13rem;
-    height: 6rem;
-    margin-left: -6.5rem;
-    border: 1px solid var(--ink);
-    background: var(--paper);
-    box-shadow: 5px 5px 0 var(--ink);
-    display: grid;
-    place-items: end center;
-  }
-  .box-label {
-    font: 0.66rem/1 var(--font-mono);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+  .steps .n {
+    display: block;
+    font: 0.75rem/1 var(--font-mono);
+    letter-spacing: 0.12em;
     color: var(--stone);
-    padding-bottom: 0.8rem;
   }
-  .drop {
-    left: 50%;
-    margin-left: -1.6rem;
-    top: 0;
+  .steps [aria-selected="true"] .n {
+    color: var(--emerald);
   }
-  .story.run .scene-deposit:not([hidden]) .drop {
-    animation: drop 1.6s cubic-bezier(0.5, 0, 0.75, 0) 0.2s both;
+  .steps .t {
+    display: block;
+    margin-top: 0.6rem;
+    font-size: 1.25rem;
+    line-height: 1.25;
   }
-  .story.paused .drop,
-  .story:not(.run) .drop {
-    top: 6.4rem;
-  }
-
-  .col {
-    position: absolute;
-    bottom: 0.5rem;
-    width: 22%;
-    border: 1px solid var(--ink);
-    background: var(--paper);
-    box-shadow: 4px 4px 0 var(--ink);
-  }
-  .col.c1 {
-    left: 12%;
-    height: 50%;
-    background: #dfe6e2;
-  }
-  .col.c2 {
-    left: 39%;
-    height: 72%;
-    background: #e6e0cf;
-  }
-  .col.c3 {
-    left: 66%;
-    height: 60%;
-    background: #d9e2dc;
-  }
-  .story.run .scene-work:not([hidden]) .col {
-    animation: rise 1.1s ease-out both;
-  }
-  .story.run .scene-work:not([hidden]) .c2 {
-    animation-delay: 0.15s;
-  }
-  .story.run .scene-work:not([hidden]) .c3 {
-    animation-delay: 0.3s;
-  }
-  .pulse {
-    position: absolute;
-    left: 8%;
-    right: 8%;
-    top: 0.5rem;
-    height: 1px;
-    background: var(--emerald);
-    opacity: 0.6;
-  }
-  .story.run .scene-work:not([hidden]) .pulse {
-    animation: sweep 2.4s ease-in-out 0.8s infinite alternate;
-  }
-
-  .y1 {
-    left: 18%;
-    top: 1rem;
-  }
-  .y2 {
-    left: 46%;
-    top: 0;
-  }
-  .y3 {
-    left: 74%;
-    top: 1.5rem;
-  }
-  .story.run .scene-yield:not([hidden]) .coin.small {
-    animation: gather 1.8s ease-in 0.3s both;
-  }
-  .story.run .scene-yield:not([hidden]) .y2 {
-    animation-delay: 0.6s;
-  }
-  .story.run .scene-yield:not([hidden]) .y3 {
-    animation-delay: 0.9s;
-  }
-  .grow {
-    position: absolute;
-    left: 50%;
-    bottom: 0.5rem;
-    width: 13rem;
-    height: 6rem;
-    margin-left: -6.5rem;
-    border: 1px solid var(--ink);
-    background: var(--paper);
-    box-shadow: 5px 5px 0 var(--ink);
-    overflow: hidden;
-  }
-  .grow i {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 62%;
-    background: rgba(47, 93, 80, 0.22);
-  }
-  .story.run .scene-yield:not([hidden]) .grow i {
-    animation: fillup 2.8s ease-out 0.6s both;
-  }
-
-  @keyframes fill {
-    from { width: 0; }
-    to { width: 100%; }
-  }
-  @keyframes drop {
-    from { top: -1rem; opacity: 0; }
-    20% { opacity: 1; }
-    to { top: 6.4rem; }
-  }
-  @keyframes rise {
-    from { transform: scaleY(0.1); transform-origin: bottom; opacity: 0; }
-    to { transform: scaleY(1); transform-origin: bottom; opacity: 1; }
-  }
-  @keyframes sweep {
-    from { transform: translateY(0); }
-    to { transform: translateY(9rem); }
-  }
-  @keyframes gather {
-    from { transform: translate(0, 0); opacity: 1; }
-    80% { opacity: 1; }
-    to { transform: translate(0, 9rem); opacity: 0; }
-  }
-  @keyframes fillup {
-    from { height: 45%; }
-    to { height: 78%; }
+  .steps .d {
+    display: block;
+    margin-top: 0.45rem;
+    font: 0.8rem/1.55 var(--font-mono);
+    color: #4a4740;
   }
 
   .hood {
-    margin-top: 2.5rem;
-    border-top: 1px solid var(--ink);
-    border-bottom: 1px solid var(--wash);
+    margin-top: 1.25rem;
   }
   .hood summary {
     list-style: none;
     cursor: pointer;
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 0.75rem;
-    padding: 1.1rem 0;
-    font: 0.8rem/1 var(--font-mono);
+    gap: 0.6rem;
+    padding: 0.6rem 0;
+    font: 0.75rem/1 var(--font-mono);
     letter-spacing: 0.16em;
     text-transform: uppercase;
+    border-bottom: 1px solid var(--ink);
   }
   .hood summary::-webkit-details-marker {
     display: none;
   }
   .hood summary:focus-visible {
     outline: 2px solid var(--emerald);
-    outline-offset: 2px;
+    outline-offset: 3px;
   }
   .plus {
     position: relative;
-    width: 0.9rem;
-    height: 0.9rem;
+    width: 0.8rem;
+    height: 0.8rem;
   }
   .plus::before,
   .plus::after {
@@ -497,97 +649,88 @@ const u = V4.hood;
     transform: rotate(0deg);
   }
   .hood-in {
-    padding: 0 0 1.75rem;
+    max-width: 40rem;
+    padding: 1rem 0 0;
   }
-  .hood-intro {
-    margin: 0 0 1.25rem;
-    font: 0.82rem/1.5 var(--font-mono);
-    color: var(--stone);
-  }
-  .hood-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-  }
-  .hood-block {
-    border: 1px solid var(--wash);
-    padding: 1.1rem 1.25rem;
-    background: rgba(244, 240, 230, 0.6);
-  }
-  .hood-block h3 {
-    margin: 0 0 0.6rem;
-    font: 0.72rem/1 var(--font-mono);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }
-  .hood-block p,
-  .hood-block td {
-    margin: 0;
-    font-size: 0.98rem;
-    line-height: 1.5;
-  }
-  .hood-block p + p,
-  .hood-block table + p {
-    margin-top: 0.6rem;
-    color: #4a4740;
-    font-size: 0.9rem;
-  }
-  .hood-block table {
+  .hood table {
     border-collapse: collapse;
     width: 100%;
   }
-  .hood-block th {
+  .hood th {
     font: 0.85rem var(--font-mono);
     color: var(--emerald);
     text-align: left;
-    padding: 0.35rem 0.75rem 0.35rem 0;
-    vertical-align: top;
     width: 3.2rem;
+    padding: 0.45rem 0;
   }
-  .hood-block td {
-    padding: 0.35rem 0;
+  .hood td {
+    padding: 0.45rem 0;
     border-bottom: 1px solid var(--wash);
   }
-  .hood-block.soon {
-    border-style: dashed;
-  }
-  .hood-block.soon p {
-    color: var(--stone);
-  }
-  .hood-links {
-    display: flex;
-    gap: 1.5rem;
-    margin: 1.25rem 0 0;
-  }
-  .hood-links a {
-    color: var(--emerald);
-    text-underline-offset: 0.2em;
+  .hood-in p {
+    margin: 0.75rem 0 0;
+    font: 0.8rem/1.6 var(--font-mono);
+    color: #4a4740;
   }
 
+  @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes slidein { from { opacity: 0; transform: translateY(-14px) scale(0.98); } to { opacity: 1; transform: none; } }
+  @keyframes drop { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: none; } }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  @keyframes fill { from { width: 0; } to { width: 100%; } }
+  @keyframes grow { from { width: 0; } to { width: 100%; } }
+  @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  /* The money arrives all in one place, then the engine spreads it and keeps it near its shares as days pass. */
+  @keyframes wob1 { 0% { height: 92%; } 30% { height: 62%; } 55% { height: 66%; } 80% { height: 61%; } 100% { height: 64%; } }
+  @keyframes wob2 { 0% { height: 4%; } 30% { height: 34%; } 55% { height: 28%; } 80% { height: 34%; } 100% { height: 32%; } }
+  @keyframes wob3 { 0% { height: 4%; } 30% { height: 30%; } 55% { height: 36%; } 80% { height: 31%; } 100% { height: 32%; } }
+
   @media (max-width: 52rem) {
-    .story {
-      grid-template-columns: 1fr;
-      gap: 1rem;
+    .viewer {
+      height: 25rem;
     }
-    .story-steps .b {
+    .bars {
+      height: 6.5rem;
+    }
+    .steps {
+      grid-template-columns: 1fr;
+    }
+    .steps li + li {
+      border-left: 0;
+      border-top: 1px solid var(--wash);
+    }
+    .steps .d {
       display: none;
     }
-    .story-steps [aria-selected="true"] .b {
+    .steps [aria-selected="true"] .d {
       display: block;
     }
-    .stage {
-      min-height: 17rem;
-      order: -1;
-    }
-    .art {
-      height: 11rem;
-    }
-    .hood-grid {
+    .s3-main {
       grid-template-columns: 1fr;
+    }
+    .spark {
+      height: 3rem;
+    }
+    .ui {
+      padding: 1.25rem;
+    }
+    .dep {
+      flex-wrap: wrap;
+      gap: 0.6rem;
+    }
+    .badge {
+      margin-left: 3rem;
+    }
+    .live {
+      white-space: nowrap;
+      font-size: 0.62rem;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .story * {
+    .story *,
+    .story *::before {
       animation: none !important;
     }
   }

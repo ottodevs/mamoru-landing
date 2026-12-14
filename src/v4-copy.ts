@@ -27,7 +27,7 @@ export const V4 = {
     kicker: "Automated savings in USDC",
     title: ["Your USDC,", "working on its own."],
     lede: "The principal keeps working. The yield becomes stablecoins.",
-    trust: ["Non-custodial: only your passkey moves money out", "No lockup, withdraw any time", "10% of the yield, nothing on deposits"],
+    trust: ["Non-custodial", "No token", "No lockup"],
     risk: "Returns are not guaranteed. Your balance can go down.",
     riskLink: { label: "Read the risks", href: "https://mamoru.lol/risks" },
   },
@@ -35,7 +35,7 @@ export const V4 = {
   // The app's example account on beta (otto/mamoru#520), as it shows today.
   card: {
     tabs: ["Portfolio", "Positions", "History", "Stats"],
-    tag: "Example account · illustrative figures",
+    tag: "Example account",
     label: "Total value",
     value: "10,754.58",
     unit: "USDC",
@@ -44,7 +44,7 @@ export const V4 = {
     vs: "+224.58",
     since: "since opening, 31 days",
     axis: ["Day 1", "Day 11", "Day 21", "Day 31"],
-    foot: "Not a real account, not a forecast. A real account can earn less, or lose value.",
+    foot: "Illustrative figures, not a forecast.",
     series: [
       10532.6, 10516.56, 10630.68, 10600.68, 10617.95, 10638.62, 10616.96, 10610.73, 10603.89, 10572.42, 10575.84,
       10583.88, 10544.73, 10608.11, 10471.05, 10497.24, 10522.34, 10637.93, 10651.44, 10660.6, 10771.23, 10768.12,
@@ -55,62 +55,32 @@ export const V4 = {
 
   how: {
     kicker: "How it works",
-    title: "Three steps. Then it runs on its own.",
+    title: "How your USDC earns automatically",
+    label: "Illustrative preview",
+    stepMs: 4800,
     steps: [
-      {
-        n: "01",
-        title: "Deposit USDC",
-        body: "Open an account with your fingerprint or face, no passwords. Send USDC and approve once.",
-        scene: "deposit",
-      },
-      {
-        n: "02",
-        title: "Mamoru puts it to work",
-        body: "It spreads your money across places that pay for it, watches them day and night and adjusts when markets move.",
-        scene: "work",
-      },
-      {
-        n: "03",
-        title: "The yield comes back in USDC",
-        body: "What it earns is collected in dollars and keeps earning. Take part or all of it whenever you want.",
-        scene: "yield",
-      },
+      { n: "01", title: "Deposit USDC", body: "Sign in with a passkey and send USDC on Base in seconds." },
+      { n: "02", title: "Automated allocation", body: "Mamoru manages your capital for you." },
+      { n: "03", title: "Compounding yield", body: "Earned USDC keeps working automatically." },
     ],
+    // Brais, 14 Dec: one account through the three scenes, 0 → 10,500.00 → 10,518.40 (a harvest, accelerated).
+    s1: { signed: "Signed in with Passkey", deposit: "+ 10,500.00 USDC", network: "Base network", credited: "Credited", from: 0, to: 10500 },
+    s2: { balance: 10500, live: "Engine active · Auto-managing", days: "Day", total: 30 },
+    s3: { earned: "+ 18.40 USDC yield earned", from: 10500, to: 10518.4, withdraw: "Withdraw anytime" },
+    unit: "USDC",
+    balance: "Balance",
     play: "Play",
     pause: "Pause",
   },
 
   hood: {
     summary: "Under the hood",
-    intro: "For the curious. None of this is needed to use Mamoru.",
-    blocks: [
-      {
-        title: "Where the money goes",
-        rows: [
-          { pct: "50%", name: "Stable", what: "USDC lent through Morpho and Aave vaults." },
-          { pct: "25%", name: "Balanced", what: "A USDC/cbBTC pool on Uniswap v3." },
-          { pct: "25%", name: "Growth", what: "A WETH/USDC pool on Uniswap v3." },
-        ],
-        note: "All on Base. Mamoru rebalances toward these shares. Balanced and Growth hold part of their value in BTC and ETH, so it moves with those prices.",
-      },
-      {
-        title: "What the engine may do",
-        text: "Only what you approved: move between the named vaults and pools and swap between their tokens, up to the amounts you set and until a set date. Every move returns funds to your own account, a Safe that your passkey owns.",
-      },
-      {
-        title: "Open and on-chain",
-        text: "Every move is a Base transaction you can see in your history. The code is open source (MIT). It has not been audited by an external firm yet.",
-      },
+    rows: [
+      { pct: "50%", name: "Stable", what: "USDC lent through Morpho and Aave vaults." },
+      { pct: "25%", name: "Balanced", what: "A USDC/cbBTC pool on Uniswap v3." },
+      { pct: "25%", name: "Growth", what: "A WETH/USDC pool on Uniswap v3." },
     ],
-    // Gap: Brais wants a record of the tests. Nothing public exists yet.
-    record: {
-      title: "Test record",
-      text: "Coming: the Lab replays and live results behind each strategy, with their dates.",
-    },
-    links: [
-      { label: "Source code", href: "https://github.com/ottodevs/mamoru" },
-      { label: "Risks", href: "https://mamoru.lol/risks" },
-    ],
+    note: "All on Base. Mamoru rebalances toward these shares; Balanced and Growth move with the prices of BTC and ETH.",
   },
 
   dollars: {
@@ -132,7 +102,7 @@ export const V4 = {
 
   faq: {
     kicker: "Questions",
-    title: "Before you start",
+    title: "Straight Answers",
     items: [
       {
         q: "Can I withdraw at any time?",
@@ -217,11 +187,6 @@ export const V4 = {
   },
 
   footer: {
-    links: [
-      { label: "How Mamoru works", href: `${HOME}#how` },
-      { label: "Resources", href: RESOURCES },
-      { label: "Stats", href: STATS_HREF },
-    ],
     name: "Mamoru",
     line: "Non-custodial. No token.",
     x: { handle: "@entermamoru", href: "https://x.com/entermamoru" },

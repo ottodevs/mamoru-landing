@@ -108,45 +108,57 @@ body:has(.v4) {
   margin-left: auto;
 }
 
-/* Buttons: the app's dark button with its ink offset; ghost is the low-commitment one. */
+/* Buttons: the app's ADD CAPITAL / WITHDRAW (beta top-row.css .tr-btn): a 4 px ink key edge at rest that sinks to 2 px
+   on press; on hover the ink rises from the bottom (emerald on the dark one). Same size everywhere. */
 .v4-btn {
+  box-sizing: border-box;
+  cursor: pointer;
+  user-select: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.75rem;
-  padding: 0 1.25rem;
-  background: var(--ink);
+  height: 44px;
+  min-width: 11rem;
+  padding: 0 16px;
+  border: 1.5px solid var(--ink);
+  border-bottom-width: 4px;
+  background-color: #1d1c1a;
+  background-image: linear-gradient(var(--emerald), var(--emerald));
+  background-repeat: no-repeat;
+  background-position: bottom;
+  background-size: 100% 0;
+  border-bottom-color: #000;
   color: var(--paper);
-  border: 1px solid var(--ink);
-  box-shadow: 0 3px 0 #000;
-  font: 0.75rem/1 var(--font-mono);
-  letter-spacing: 0.14em;
+  font: 13px/1 var(--font-mono);
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   text-decoration: none;
   white-space: nowrap;
-  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.15s;
+  transition: background-size 0.28s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s, transform 0.12s, border-bottom-width 0.12s;
 }
 .v4-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 0 #000;
+  background-size: 100% 100%;
+  border-color: var(--emerald);
+  border-bottom-color: #000;
+}
+.v4-btn.ghost {
+  background-color: #e6dfd0;
+  background-image: linear-gradient(var(--ink), var(--ink));
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.v4-btn.ghost:hover {
+  color: var(--paper);
+  border-color: var(--ink);
 }
 .v4-btn:active {
   transform: translateY(2px);
-  box-shadow: 0 1px 0 #000;
+  border-bottom-width: 2px;
 }
-.v4-btn.ghost {
-  background: transparent;
-  color: var(--ink);
-  box-shadow: none;
-}
-.v4-btn.ghost:hover {
-  background: rgba(15, 15, 14, 0.05);
-  transform: none;
-}
-.v4-btn.lg {
-  min-height: 3.25rem;
-  padding: 0 1.75rem;
-  font-size: 0.8rem;
+@media (prefers-reduced-motion: reduce) {
+  .v4-btn {
+    transition: none;
+  }
 }
 
 .v4-menu {
@@ -231,8 +243,9 @@ body:has(.v4) {
 }
 @media (max-width: 26rem) {
   .v4-bar-in .v4-btn {
+    min-width: 0;
     padding: 0 0.85rem;
-    font-size: 0.68rem;
+    font-size: 11px;
   }
   .v4-brand {
     font-size: 1.25rem;
@@ -275,58 +288,67 @@ body:has(.v4) {
   max-width: 52ch;
 }
 
-/* Footer: the dashboard's (links, seal, name), plus the line, licence and legal links. No email. */
+/* Footer: the live landing's (mark and name, the line, X and seal; then licence and legal). No email. */
 .v4-foot {
   margin-top: clamp(4rem, 10vw, 7rem);
-  padding: 2.5rem var(--gut) 2.5rem;
   border-top: 1px solid var(--wash);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1.1rem;
-  text-align: center;
 }
-.v4-foot-links {
+.v4-foot-in {
+  max-width: var(--w);
+  margin: 0 auto;
+  padding: 1.75rem var(--gut) 2.25rem;
+  display: grid;
+  gap: 1.25rem;
+}
+.v4-foot-row {
   display: flex;
+  justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.75rem 2.75rem;
+  gap: 1rem 2rem;
 }
-.v4-foot-links a {
-  color: var(--emerald);
-  font-size: 1.2rem;
-  text-decoration: none;
-  border-bottom: 1.5px solid var(--emerald);
-  padding-bottom: 0.1rem;
-}
-.v4-foot-links a:hover {
-  color: var(--ink);
-  border-color: var(--ink);
-}
-.v4-sign {
-  margin: 0.75rem 0 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.75rem;
-  font-size: 1.35rem;
-}
-.v4-sign img {
-  width: 2.25rem;
-  height: auto;
+.v4-foot .v4-brand {
+  font-size: 1.3rem;
 }
 .v4-foot-line {
   margin: 0;
-  font: 0.78rem/1.4 var(--font-mono);
-  color: var(--stone);
+  font-size: 1rem;
+}
+.v4-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+.v4-foot-right a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--emerald);
+  text-underline-offset: 0.16em;
+}
+.v4-foot-right svg {
+  width: 0.8rem;
+  height: 0.8rem;
+  fill: currentColor;
+}
+.v4-foot-right img {
+  width: 2rem;
+  height: auto;
 }
 .v4-foot-small {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  justify-content: space-between;
   gap: 0.5rem 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--wash);
   font: 0.72rem/1.4 var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+.v4-foot-small nav {
+  display: flex;
+  gap: 1.5rem;
 }
 .v4-foot-small a {
   color: #5d5a52;
@@ -334,4 +356,10 @@ body:has(.v4) {
 }
 .v4-foot-small a:hover {
   color: var(--ink);
+}
+@media (max-width: 40rem) {
+  .v4-foot-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
