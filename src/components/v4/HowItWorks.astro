@@ -1,0 +1,594 @@
+---
+// "How it works": a three-step storyboard that plays on its own (and stops for reduced motion or on a click),
+// then "+ Under the hood" for the technical detail.
+import { V4 } from "../../v4-copy";
+
+const h = V4.how;
+const u = V4.hood;
+---
+<section class="v4-sec" id="how" aria-labelledby="how-title">
+  <p class="kicker">{h.kicker}</p>
+  <h2 id="how-title" class="v4-h2">{h.title}</h2>
+
+  <div class="story" data-story>
+    <ol class="story-steps" role="tablist" aria-label={h.kicker}>
+      {h.steps.map((s, i) => (
+        <li role="presentation">
+          <button
+            type="button"
+            role="tab"
+            id={`step-${i}`}
+            aria-controls={`scene-${i}`}
+            aria-selected={i === 0 ? "true" : "false"}
+            tabindex={i === 0 ? 0 : -1}
+            data-step={i}
+          >
+            <span class="n">{s.n}</span>
+            <span class="t">{s.title}</span>
+            <span class="b">{s.body}</span>
+            <span class="bar" aria-hidden="true"><i></i></span>
+          </button>
+        </li>
+      ))}
+    </ol>
+
+    <div class="stage">
+      {h.steps.map((s, i) => (
+        <div class={`scene scene-${s.scene}`} id={`scene-${i}`} role="tabpanel" aria-labelledby={`step-${i}`} hidden={i !== 0} data-scene={i}>
+          {s.scene === "deposit" && (
+            <div class="art" aria-hidden="true">
+              <span class="coin drop">$</span>
+              <span class="box"><span class="box-label">Your account</span></span>
+            </div>
+          )}
+          {s.scene === "work" && (
+            <div class="art" aria-hidden="true">
+              <span class="col c1"></span>
+              <span class="col c2"></span>
+              <span class="col c3"></span>
+              <span class="pulse"></span>
+            </div>
+          )}
+          {s.scene === "yield" && (
+            <div class="art" aria-hidden="true">
+              <span class="coin small y1">$</span>
+              <span class="coin small y2">$</span>
+              <span class="coin small y3">$</span>
+              <span class="grow"><i></i></span>
+            </div>
+          )}
+          <p class="cap"><span class="n">{s.n}</span> {s.title}</p>
+        </div>
+      ))}
+      <button type="button" class="playpause" data-toggle data-play={h.play} data-pause={h.pause}>{h.pause}</button>
+    </div>
+  </div>
+
+  <details class="hood">
+    <summary><span class="plus" aria-hidden="true"></span>{u.summary}</summary>
+    <div class="hood-in">
+      <p class="hood-intro">{u.intro}</p>
+      <div class="hood-grid">
+        {u.blocks.map((b) => (
+          <div class="hood-block">
+            <h3>{b.title}</h3>
+            {"rows" in b && b.rows && (
+              <table>
+                <tbody>
+                  {b.rows.map((r) => (
+                    <tr>
+                      <th scope="row">{r.pct}</th>
+                      <td><strong>{r.name}</strong> {r.what}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {"note" in b && b.note && <p>{b.note}</p>}
+            {"text" in b && b.text && <p>{b.text}</p>}
+          </div>
+        ))}
+        <div class="hood-block soon">
+          <h3>{u.record.title}</h3>
+          <p>{u.record.text}</p>
+        </div>
+      </div>
+      <p class="hood-links">
+        {u.links.map((l) => <a href={l.href}>{l.label} →</a>)}
+      </p>
+    </div>
+  </details>
+</section>
+
+<script>
+  const root = document.querySelector<HTMLElement>("[data-story]");
+  if (root) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>("[data-step]")];
+    const scenes = [...root.querySelectorAll<HTMLElement>("[data-scene]")];
+    const toggle = root.querySelector<HTMLButtonElement>("[data-toggle]")!;
+    const STEP_MS = 5200;
+    let at = 0;
+    let timer = 0;
+    let playing = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const show = (i: number) => {
+      at = i;
+      tabs.forEach((t, j) => {
+        t.setAttribute("aria-selected", String(j === i));
+        t.tabIndex = j === i ? 0 : -1;
+        t.classList.toggle("done", j < i);
+      });
+      scenes.forEach((s, j) => (s.hidden = j !== i));
+      root.style.setProperty("--step-ms", `${STEP_MS}ms`);
+      root.classList.remove("run");
+      void root.offsetWidth;
+      if (playing) root.classList.add("run");
+    };
+    const tick = () => {
+      window.clearTimeout(timer);
+      if (playing) timer = window.setTimeout(() => (show((at + 1) % tabs.length), tick()), STEP_MS);
+    };
+    const setPlaying = (p: boolean) => {
+      playing = p;
+      toggle.textContent = p ? toggle.dataset.pause! : toggle.dataset.play!;
+      root.classList.toggle("run", p);
+      root.classList.toggle("paused", !p);
+      tick();
+    };
+    tabs.forEach((t, i) =>
+      t.addEventListener("click", () => {
+        setPlaying(false);
+        show(i);
+      }),
+    );
+    root.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      const n = (at + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
+      setPlaying(false);
+      show(n);
+      tabs[n].focus();
+    });
+    toggle.addEventListener("click", () => setPlaying(!playing));
+    // Play only while it is on screen.
+    new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) window.clearTimeout(timer);
+      else if (playing) (show(at), tick());
+    }, { threshold: 0.35 }).observe(root);
+    setPlaying(playing);
+    show(0);
+  }
+</script>
+
+<style>
+  .story {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 2rem;
+    margin-top: 2.5rem;
+    align-items: stretch;
+  }
+  .story-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.75rem;
+  }
+  .story-steps button {
+    all: unset;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: 2.5rem 1fr;
+    gap: 0.25rem 0.75rem;
+    width: 100%;
+    padding: 1.1rem 1.25rem 1.2rem;
+    border: 1px solid var(--wash);
+    background: rgba(244, 240, 230, 0.6);
+    cursor: pointer;
+    position: relative;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .story-steps button:hover {
+    border-color: var(--stone);
+  }
+  .story-steps button:focus-visible {
+    outline: 2px solid var(--emerald);
+    outline-offset: 2px;
+  }
+  .story-steps button[aria-selected="true"] {
+    border-color: var(--ink);
+    background: var(--paper);
+  }
+  .story-steps .n {
+    grid-row: span 2;
+    font: 0.8rem/1.6 var(--font-mono);
+    letter-spacing: 0.1em;
+    color: var(--stone);
+  }
+  .story-steps [aria-selected="true"] .n {
+    color: var(--emerald);
+  }
+  .story-steps .t {
+    font-size: 1.2rem;
+    line-height: 1.3;
+  }
+  .story-steps .b {
+    font: 0.82rem/1.55 var(--font-mono);
+    color: #4a4740;
+  }
+  .story-steps .bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: transparent;
+  }
+  .story-steps .bar i {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--emerald);
+  }
+  .story-steps .done .bar i {
+    width: 100%;
+  }
+  .story.run [aria-selected="true"] .bar i {
+    animation: fill var(--step-ms, 5s) linear forwards;
+  }
+  .story.paused [aria-selected="true"] .bar i {
+    width: 100%;
+  }
+
+  .stage {
+    position: relative;
+    border: 1px solid var(--wash);
+    background: rgba(233, 227, 213, 0.45);
+    min-height: 22rem;
+    display: grid;
+  }
+  .scene {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    padding: 1.5rem;
+  }
+  .scene[hidden] {
+    display: none;
+  }
+  .cap {
+    margin: 0;
+    font-size: 1.05rem;
+  }
+  .cap .n {
+    font: 0.8rem var(--font-mono);
+    color: var(--emerald);
+    margin-right: 0.4rem;
+  }
+  .playpause {
+    position: absolute;
+    right: 1rem;
+    bottom: 1.1rem;
+    font: 0.68rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--ink);
+    padding: 0.2rem 0;
+    cursor: pointer;
+    color: var(--ink);
+  }
+
+  .art {
+    position: relative;
+    height: 15rem;
+  }
+  .coin {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 3.2rem;
+    height: 3.2rem;
+    border-radius: 50%;
+    background: var(--emerald);
+    color: var(--paper);
+    font: 700 1.2rem/1 var(--font-mono);
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+  .coin.small {
+    width: 2rem;
+    height: 2rem;
+    font-size: 0.8rem;
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+  .box {
+    position: absolute;
+    left: 50%;
+    bottom: 0.5rem;
+    width: 13rem;
+    height: 6rem;
+    margin-left: -6.5rem;
+    border: 1px solid var(--ink);
+    background: var(--paper);
+    box-shadow: 5px 5px 0 var(--ink);
+    display: grid;
+    place-items: end center;
+  }
+  .box-label {
+    font: 0.66rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--stone);
+    padding-bottom: 0.8rem;
+  }
+  .drop {
+    left: 50%;
+    margin-left: -1.6rem;
+    top: 0;
+  }
+  .story.run .scene-deposit:not([hidden]) .drop {
+    animation: drop 1.6s cubic-bezier(0.5, 0, 0.75, 0) 0.2s both;
+  }
+  .story.paused .drop,
+  .story:not(.run) .drop {
+    top: 6.4rem;
+  }
+
+  .col {
+    position: absolute;
+    bottom: 0.5rem;
+    width: 22%;
+    border: 1px solid var(--ink);
+    background: var(--paper);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  .col.c1 {
+    left: 12%;
+    height: 50%;
+    background: #dfe6e2;
+  }
+  .col.c2 {
+    left: 39%;
+    height: 72%;
+    background: #e6e0cf;
+  }
+  .col.c3 {
+    left: 66%;
+    height: 60%;
+    background: #d9e2dc;
+  }
+  .story.run .scene-work:not([hidden]) .col {
+    animation: rise 1.1s ease-out both;
+  }
+  .story.run .scene-work:not([hidden]) .c2 {
+    animation-delay: 0.15s;
+  }
+  .story.run .scene-work:not([hidden]) .c3 {
+    animation-delay: 0.3s;
+  }
+  .pulse {
+    position: absolute;
+    left: 8%;
+    right: 8%;
+    top: 0.5rem;
+    height: 1px;
+    background: var(--emerald);
+    opacity: 0.6;
+  }
+  .story.run .scene-work:not([hidden]) .pulse {
+    animation: sweep 2.4s ease-in-out 0.8s infinite alternate;
+  }
+
+  .y1 {
+    left: 18%;
+    top: 1rem;
+  }
+  .y2 {
+    left: 46%;
+    top: 0;
+  }
+  .y3 {
+    left: 74%;
+    top: 1.5rem;
+  }
+  .story.run .scene-yield:not([hidden]) .coin.small {
+    animation: gather 1.8s ease-in 0.3s both;
+  }
+  .story.run .scene-yield:not([hidden]) .y2 {
+    animation-delay: 0.6s;
+  }
+  .story.run .scene-yield:not([hidden]) .y3 {
+    animation-delay: 0.9s;
+  }
+  .grow {
+    position: absolute;
+    left: 50%;
+    bottom: 0.5rem;
+    width: 13rem;
+    height: 6rem;
+    margin-left: -6.5rem;
+    border: 1px solid var(--ink);
+    background: var(--paper);
+    box-shadow: 5px 5px 0 var(--ink);
+    overflow: hidden;
+  }
+  .grow i {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 62%;
+    background: rgba(47, 93, 80, 0.22);
+  }
+  .story.run .scene-yield:not([hidden]) .grow i {
+    animation: fillup 2.8s ease-out 0.6s both;
+  }
+
+  @keyframes fill {
+    from { width: 0; }
+    to { width: 100%; }
+  }
+  @keyframes drop {
+    from { top: -1rem; opacity: 0; }
+    20% { opacity: 1; }
+    to { top: 6.4rem; }
+  }
+  @keyframes rise {
+    from { transform: scaleY(0.1); transform-origin: bottom; opacity: 0; }
+    to { transform: scaleY(1); transform-origin: bottom; opacity: 1; }
+  }
+  @keyframes sweep {
+    from { transform: translateY(0); }
+    to { transform: translateY(9rem); }
+  }
+  @keyframes gather {
+    from { transform: translate(0, 0); opacity: 1; }
+    80% { opacity: 1; }
+    to { transform: translate(0, 9rem); opacity: 0; }
+  }
+  @keyframes fillup {
+    from { height: 45%; }
+    to { height: 78%; }
+  }
+
+  .hood {
+    margin-top: 2.5rem;
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--wash);
+  }
+  .hood summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1.1rem 0;
+    font: 0.8rem/1 var(--font-mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+  .hood summary::-webkit-details-marker {
+    display: none;
+  }
+  .hood summary:focus-visible {
+    outline: 2px solid var(--emerald);
+    outline-offset: 2px;
+  }
+  .plus {
+    position: relative;
+    width: 0.9rem;
+    height: 0.9rem;
+  }
+  .plus::before,
+  .plus::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1.5px;
+    margin-top: -0.75px;
+    background: currentColor;
+    transition: transform 0.2s;
+  }
+  .plus::after {
+    transform: rotate(90deg);
+  }
+  .hood[open] .plus::after {
+    transform: rotate(0deg);
+  }
+  .hood-in {
+    padding: 0 0 1.75rem;
+  }
+  .hood-intro {
+    margin: 0 0 1.25rem;
+    font: 0.82rem/1.5 var(--font-mono);
+    color: var(--stone);
+  }
+  .hood-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .hood-block {
+    border: 1px solid var(--wash);
+    padding: 1.1rem 1.25rem;
+    background: rgba(244, 240, 230, 0.6);
+  }
+  .hood-block h3 {
+    margin: 0 0 0.6rem;
+    font: 0.72rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  .hood-block p,
+  .hood-block td {
+    margin: 0;
+    font-size: 0.98rem;
+    line-height: 1.5;
+  }
+  .hood-block p + p,
+  .hood-block table + p {
+    margin-top: 0.6rem;
+    color: #4a4740;
+    font-size: 0.9rem;
+  }
+  .hood-block table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  .hood-block th {
+    font: 0.85rem var(--font-mono);
+    color: var(--emerald);
+    text-align: left;
+    padding: 0.35rem 0.75rem 0.35rem 0;
+    vertical-align: top;
+    width: 3.2rem;
+  }
+  .hood-block td {
+    padding: 0.35rem 0;
+    border-bottom: 1px solid var(--wash);
+  }
+  .hood-block.soon {
+    border-style: dashed;
+  }
+  .hood-block.soon p {
+    color: var(--stone);
+  }
+  .hood-links {
+    display: flex;
+    gap: 1.5rem;
+    margin: 1.25rem 0 0;
+  }
+  .hood-links a {
+    color: var(--emerald);
+    text-underline-offset: 0.2em;
+  }
+
+  @media (max-width: 52rem) {
+    .story {
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+    .story-steps .b {
+      display: none;
+    }
+    .story-steps [aria-selected="true"] .b {
+      display: block;
+    }
+    .stage {
+      min-height: 17rem;
+      order: -1;
+    }
+    .art {
+      height: 11rem;
+    }
+    .hood-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .story * {
+      animation: none !important;
+    }
+  }
+</style>

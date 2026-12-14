@@ -1,0 +1,337 @@
+/* Landing v4 preview: the app's language on beta (paper, ink, Noto Serif display, Plex Mono labels, ink-offset buttons). */
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+html:has(.v4),
+body:has(.v4) {
+  background-color: var(--paper);
+  background-image: url("/kami-a-tile.png");
+  background-image: image-set(url("/kami-a-tile.webp") type("image/webp"), url("/kami-a-tile.png") type("image/png"));
+  scroll-behavior: smooth;
+  scroll-padding-top: 6rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.v4) {
+    scroll-behavior: auto;
+  }
+}
+
+.v4 {
+  --w: 72rem;
+  --gut: clamp(1.15rem, 5vw, 3rem);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.v4 .sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.v4 a:focus-visible,
+.v4 button:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 3px;
+}
+
+/* Header, fixed */
+.v4-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(244, 240, 230, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.2s;
+}
+.v4-bar.scrolled {
+  border-bottom-color: var(--wash);
+}
+.v4-bar-in {
+  max-width: var(--w);
+  margin: 0 auto;
+  padding: 0.85rem var(--gut);
+  display: flex;
+  align-items: center;
+  gap: 2.5rem;
+}
+.v4-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  text-decoration: none;
+  font-size: 1.45rem;
+  line-height: 1;
+}
+.v4-brand img {
+  width: 2.1rem;
+  height: auto;
+}
+.v4-nav {
+  display: flex;
+  gap: 2rem;
+  flex: 1;
+}
+.v4-nav a,
+.v4-drawer > a:not(.v4-btn) {
+  font: 0.75rem/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: #5d5a52;
+  padding: 0.45rem 0;
+  border-bottom: 2px solid transparent;
+}
+.v4-nav a:hover,
+.v4-nav a[aria-current="page"] {
+  color: var(--ink);
+  border-bottom-color: var(--emerald);
+}
+.v4-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+
+/* Buttons: the app's dark button with its ink offset; ghost is the low-commitment one. */
+.v4-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  background: var(--ink);
+  color: var(--paper);
+  border: 1px solid var(--ink);
+  box-shadow: 0 3px 0 #000;
+  font: 0.75rem/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.15s;
+}
+.v4-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 #000;
+}
+.v4-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #000;
+}
+.v4-btn.ghost {
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+}
+.v4-btn.ghost:hover {
+  background: rgba(15, 15, 14, 0.05);
+  transform: none;
+}
+.v4-btn.lg {
+  min-height: 3.25rem;
+  padding: 0 1.75rem;
+  font-size: 0.8rem;
+}
+
+.v4-menu {
+  display: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--wash);
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+}
+.v4-menu .bars,
+.v4-menu .bars::before,
+.v4-menu .bars::after {
+  position: absolute;
+  left: 50%;
+  width: 1.1rem;
+  height: 1.5px;
+  margin-left: -0.55rem;
+  background: var(--ink);
+  transition: transform 0.2s, opacity 0.2s;
+}
+.v4-menu .bars {
+  top: 50%;
+}
+.v4-menu .bars::before,
+.v4-menu .bars::after {
+  content: "";
+  left: 0;
+  margin-left: 0;
+}
+.v4-menu .bars::before {
+  top: -6px;
+}
+.v4-menu .bars::after {
+  top: 6px;
+}
+.v4-menu[aria-expanded="true"] .bars {
+  background: transparent;
+}
+.v4-menu[aria-expanded="true"] .bars::before {
+  transform: translateY(6px) rotate(45deg);
+}
+.v4-menu[aria-expanded="true"] .bars::after {
+  transform: translateY(-6px) rotate(-45deg);
+}
+.v4-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem var(--gut) 1.25rem;
+  border-top: 1px solid var(--wash);
+}
+.v4-drawer[hidden] {
+  display: none;
+}
+.v4-drawer > a:not(.v4-btn) {
+  padding: 0.95rem 0;
+  border-bottom: 1px solid var(--wash);
+  font-size: 0.8rem;
+}
+.v4-drawer .v4-btn {
+  margin-top: 1rem;
+}
+
+@media (max-width: 60rem) {
+  .v4-nav,
+  .hide-sm {
+    display: none;
+  }
+  .v4-menu {
+    display: inline-block;
+  }
+  .v4-bar-in {
+    gap: 1rem;
+  }
+}
+@media (min-width: 60.01rem) {
+  .v4-drawer {
+    display: none !important;
+  }
+}
+@media (max-width: 26rem) {
+  .v4-bar-in .v4-btn {
+    padding: 0 0.85rem;
+    font-size: 0.68rem;
+  }
+  .v4-brand {
+    font-size: 1.25rem;
+  }
+}
+
+/* Sections */
+.v4-main {
+  flex: 1;
+}
+.v4-sec {
+  max-width: var(--w);
+  margin: 0 auto;
+  padding: clamp(3.5rem, 9vw, 6.5rem) var(--gut) 0;
+}
+.kicker,
+.mono-label {
+  margin: 0;
+  font: 0.72rem/1.2 var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--emerald);
+}
+.mono-label {
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 0.68rem;
+}
+.v4-h2 {
+  margin: 0.75rem 0 0;
+  font-weight: 400;
+  font-size: clamp(1.9rem, 4vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -0.005em;
+  max-width: 22ch;
+}
+.v4-lede {
+  font: 0.95rem/1.65 var(--font-mono);
+  color: #4a4740;
+  max-width: 52ch;
+}
+
+/* Footer: the dashboard's (links, seal, name), plus the line, licence and legal links. No email. */
+.v4-foot {
+  margin-top: clamp(4rem, 10vw, 7rem);
+  padding: 2.5rem var(--gut) 2.5rem;
+  border-top: 1px solid var(--wash);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.1rem;
+  text-align: center;
+}
+.v4-foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem 2.75rem;
+}
+.v4-foot-links a {
+  color: var(--emerald);
+  font-size: 1.2rem;
+  text-decoration: none;
+  border-bottom: 1.5px solid var(--emerald);
+  padding-bottom: 0.1rem;
+}
+.v4-foot-links a:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.v4-sign {
+  margin: 0.75rem 0 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 1.35rem;
+}
+.v4-sign img {
+  width: 2.25rem;
+  height: auto;
+}
+.v4-foot-line {
+  margin: 0;
+  font: 0.78rem/1.4 var(--font-mono);
+  color: var(--stone);
+}
+.v4-foot-small {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.5rem;
+  font: 0.72rem/1.4 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.v4-foot-small a {
+  color: #5d5a52;
+  text-underline-offset: 0.2em;
+}
+.v4-foot-small a:hover {
+  color: var(--ink);
+}

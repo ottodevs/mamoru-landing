@@ -1,0 +1,83 @@
+---
+// Landing v4 preview: the fixed header and the dashboard's footer around a page. `current` marks the nav item.
+import Base from "../../layouts/Base.astro";
+import "../../styles/v4.css";
+import { V4, APP_HREF, DEMO_HREF, HOME } from "../../v4-copy";
+
+interface Props {
+  title?: string;
+  current?: string;
+}
+const { title = V4.title, current } = Astro.props;
+const f = V4.footer;
+---
+<Base title={title} description={V4.description} themeColor="#F4F0E6">
+  <div class="v4">
+    <header class="v4-bar" data-bar>
+      <div class="v4-bar-in">
+        <a class="v4-brand" href={HOME} aria-label="Mamoru, home">
+          <img src="/mark-two-stones.png" width="36" height="36" alt="" />
+          <span>Mamoru</span>
+        </a>
+        <nav class="v4-nav" aria-label="Main">
+          {V4.nav.map((n) => (
+            <a href={n.href} aria-current={current === n.label ? "page" : undefined}>{n.label}</a>
+          ))}
+        </nav>
+        <div class="v4-actions">
+          <a class="v4-btn ghost hide-sm" href={DEMO_HREF}>{V4.demo}</a>
+          <a class="v4-btn" href={APP_HREF}>{V4.launch}</a>
+          <button class="v4-menu" type="button" aria-expanded="false" aria-controls="v4-drawer" data-menu>
+            <span class="sr">{V4.menu}</span>
+            <span class="bars" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+      <nav class="v4-drawer" id="v4-drawer" aria-label="Main" hidden data-drawer>
+        {V4.nav.map((n) => <a href={n.href}>{n.label}</a>)}
+        <a class="v4-btn ghost" href={DEMO_HREF}>{V4.demo}</a>
+      </nav>
+    </header>
+
+    <main class="v4-main">
+      <slot />
+    </main>
+
+    <footer class="v4-foot">
+      <nav class="v4-foot-links" aria-label="Footer">
+        {f.links.map((l) => <a href={l.href}>{l.label}</a>)}
+      </nav>
+      <p class="v4-sign">
+        <img src="/seal-mamoru.png" width="36" height="36" alt="" />
+        <span>{f.name}</span>
+      </p>
+      <p class="v4-foot-line">{f.line}</p>
+      <div class="v4-foot-small">
+        <a href={f.licence.href} target="_blank" rel="noopener noreferrer">{f.licence.label}</a>
+        {f.legal.map((l) => <a href={l.href}>{l.label}</a>)}
+        <a href={f.x.href} target="_blank" rel="noopener noreferrer">{f.x.handle}</a>
+      </div>
+    </footer>
+  </div>
+</Base>
+
+<script>
+  const btn = document.querySelector<HTMLButtonElement>("[data-menu]");
+  const drawer = document.querySelector<HTMLElement>("[data-drawer]");
+  const bar = document.querySelector<HTMLElement>("[data-bar]");
+  const set = (open: boolean) => {
+    if (!btn || !drawer) return;
+    btn.setAttribute("aria-expanded", String(open));
+    drawer.hidden = !open;
+  };
+  btn?.addEventListener("click", () => set(btn.getAttribute("aria-expanded") !== "true"));
+  drawer?.addEventListener("click", (e) => {
+    if ((e.target as HTMLElement).closest("a")) set(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") set(false);
+  });
+  const onScroll = () => bar?.classList.toggle("scrolled", window.scrollY > 8);
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+</script>

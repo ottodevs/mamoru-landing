@@ -1,0 +1,230 @@
+---
+// The hero's proof: the app's example account (otto/mamoru#520) as a static card, labelled as illustrative.
+import { V4 } from "../../v4-copy";
+
+const c = V4.card;
+const W = 520;
+const H = 190;
+const PAD = 8;
+const min = Math.min(...c.series, c.deposit) - 30;
+const max = Math.max(...c.series) + 20;
+const x = (i: number) => PAD + (i * (W - PAD * 2)) / (c.series.length - 1);
+const y = (v: number) => PAD + ((max - v) * (H - PAD * 2)) / (max - min);
+const line = c.series.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+const area = `${line} L${x(c.series.length - 1).toFixed(1)},${H} L${x(0).toFixed(1)},${H} Z`;
+const dep = y(c.deposit).toFixed(1);
+const last = { x: x(c.series.length - 1), y: y(c.series[c.series.length - 1]) };
+---
+<figure class="ex" aria-label={`${c.tag}. ${c.label} ${c.value} ${c.unit}, ${c.deposited}, ${c.vsLabel} ${c.vs} ${c.unit}.`}>
+  <div class="ex-top" aria-hidden="true">
+    {c.tabs.map((t, i) => <span class:list={["ex-tab", { on: i === 0 }]}>{t}</span>)}
+  </div>
+  <p class="ex-tag">{c.tag}</p>
+  <div class="ex-body">
+    <div class="ex-figs">
+      <p class="mono-label">{c.label}</p>
+      <p class="ex-value">{c.value}<span>{c.unit}</span></p>
+      <p class="ex-dep">{c.deposited}</p>
+      <p class="mono-label ex-vs-label">{c.vsLabel}</p>
+      <p class="ex-vs"><span class="tri" aria-hidden="true"></span>{c.vs}<span>{c.unit}</span></p>
+      <p class="ex-dep">{c.since}</p>
+    </div>
+    <div class="ex-chart" aria-hidden="true">
+      <div class="plot">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+        <path class="area" d={area} />
+        <line class="dep" x1="0" x2={W} y1={dep} y2={dep} />
+        <path class="ln" d={line} pathLength="1" />
+      </svg>
+      <span class="dot" style={`left:${((last.x / W) * 100).toFixed(2)}%;top:${((last.y / H) * 100).toFixed(2)}%`}></span>
+      </div>
+      <div class="ex-axis">{c.axis.map((a) => <span>{a}</span>)}</div>
+    </div>
+  </div>
+  <figcaption class="ex-foot">{c.foot}</figcaption>
+</figure>
+
+<style>
+  .ex {
+    margin: 0;
+    background: rgba(244, 240, 230, 0.92);
+    border: 1px solid var(--ink);
+    box-shadow: 6px 6px 0 var(--ink);
+    padding: 0 0 1rem;
+    text-align: left;
+    overflow: hidden;
+  }
+  .ex-top {
+    display: flex;
+    gap: 1.25rem;
+    padding: 0.9rem 1.25rem 0;
+    border-bottom: 1px solid var(--wash);
+    font: 0.7rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--stone);
+    overflow: hidden;
+  }
+  .ex-tab {
+    padding-bottom: 0.7rem;
+    white-space: nowrap;
+  }
+  .ex-tab.on {
+    color: var(--ink);
+    border-bottom: 2px solid var(--emerald);
+  }
+  .ex-tag {
+    margin: 0.9rem 1.25rem 0;
+    display: inline-block;
+    background: #f1e4c4;
+    border: 1px solid #d9c08a;
+    color: #7a5a1c;
+    font: 0.66rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    padding: 0.45rem 0.6rem;
+  }
+  .ex-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 1.25rem;
+    padding: 0.9rem 1.25rem 0;
+    align-items: end;
+  }
+  .ex-figs p {
+    margin: 0;
+  }
+  .ex-value {
+    font-size: clamp(2rem, 3.4vw, 2.75rem);
+    line-height: 1.05;
+    margin-top: 0.4rem !important;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .ex-value span,
+  .ex-vs span {
+    font: 0.8rem/1 var(--font-mono);
+    letter-spacing: 0.08em;
+    margin-left: 0.35rem;
+  }
+  .ex-dep {
+    font: 0.72rem/1.4 var(--font-mono);
+    color: var(--stone);
+    margin-top: 0.25rem !important;
+  }
+  .ex-vs-label {
+    margin-top: 1rem !important;
+  }
+  .ex-vs {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.4rem !important;
+    padding: 0.35rem 0.8rem;
+    border: 1px solid #b9c4b8;
+    border-radius: 999px;
+    background: #e3e2d6;
+    color: var(--emerald);
+    font-size: 1.35rem;
+    white-space: nowrap;
+  }
+  .tri {
+    width: 0;
+    height: 0;
+    border-left: 6px solid transparent;
+    border-right: 6px solid transparent;
+    border-bottom: 9px solid var(--emerald);
+  }
+  .ex-chart {
+    position: relative;
+    background: rgba(233, 227, 213, 0.55);
+    padding: 0.6rem 0.6rem 0;
+  }
+  .plot {
+    position: relative;
+  }
+  .ex-chart svg {
+    display: block;
+    width: 100%;
+    height: 9.5rem;
+    overflow: visible;
+  }
+  .area {
+    fill: rgba(47, 93, 80, 0.09);
+  }
+  .dep {
+    stroke: var(--stone);
+    stroke-dasharray: 4 4;
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+  .ln {
+    fill: none;
+    stroke: var(--emerald);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: draw 2.4s ease-out 0.3s forwards;
+  }
+  .dot {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    margin: -5px 0 0 -5px;
+    border: 2px solid var(--emerald);
+    border-radius: 50%;
+    background: var(--paper);
+    opacity: 0;
+    animation: pop 0.3s ease-out 2.6s forwards;
+  }
+  .ex-axis {
+    display: flex;
+    justify-content: space-between;
+    font: 0.62rem/1 var(--font-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--stone);
+    padding: 0.55rem 0 0.6rem;
+    border-top: 1px solid var(--wash);
+    margin-top: 0.3rem;
+  }
+  .ex-foot {
+    margin: 0.9rem 1.25rem 0;
+    font: 0.7rem/1.45 var(--font-mono);
+    color: var(--stone);
+  }
+  @keyframes draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes pop {
+    to {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ln {
+      animation: none;
+      stroke-dashoffset: 0;
+    }
+    .dot {
+      animation: none;
+      opacity: 1;
+    }
+  }
+  @media (max-width: 40rem) {
+    .ex {
+      box-shadow: 4px 4px 0 var(--ink);
+      margin-right: 4px;
+    }
+    .ex-body {
+      grid-template-columns: 1fr;
+    }
+    .ex-top {
+      gap: 0.9rem;
+      font-size: 0.62rem;
+    }
+  }
+</style>

@@ -1,0 +1,203 @@
+---
+// Landing v4 preview: Resources. Guides and videos are empty slots until the content exists (no made-up cards).
+import Shell from "../../components/v4/Shell.astro";
+import { V4 } from "../../v4-copy";
+
+const r = V4.resources;
+const legal = V4.footer.legal;
+---
+<Shell title="Mamoru · Resources" current="Resources">
+  <section class="v4-sec res-head">
+    <h1 class="v4-h2">{r.title}</h1>
+    <p class="v4-lede">{r.lede}</p>
+    <nav class="toc" aria-label={r.title}>
+      {r.sections.map((s) => <a href={`#${s.id}`}>{s.title}</a>)}
+    </nav>
+  </section>
+
+  <section class="v4-sec" id="guides" aria-labelledby="guides-t">
+    <h2 id="guides-t" class="kicker">{r.sections[0].title}</h2>
+    <ul class="guides">
+      {r.guides.map((g) => (
+        <li>
+          <h3>{g.title}</h3>
+          <p>{g.body}</p>
+          {g.soon && <span class="soon">{r.soon}</span>}
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="v4-sec" id="videos" aria-labelledby="videos-t">
+    <h2 id="videos-t" class="kicker">{r.sections[1].title}</h2>
+    <p class="empty">{r.videosEmpty}</p>
+  </section>
+
+  <section class="v4-sec" id="faq" aria-labelledby="faq-t">
+    <h2 id="faq-t" class="kicker">{r.sections[2].title}</h2>
+    <div class="groups">
+      {r.faqGroups.map((g) => (
+        <div class="group">
+          <h3>{g.title}</h3>
+          {g.items.map((it) => (
+            <details class="q">
+              <summary>{it.q}<span class="plus" aria-hidden="true"></span></summary>
+              <p>{it.a}</p>
+            </details>
+          ))}
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <section class="v4-sec" id="legal" aria-labelledby="legal-t">
+    <h2 id="legal-t" class="kicker">{r.sections[3].title}</h2>
+    <p class="legal">
+      {legal.map((l) => <a href={l.href}>{l.label} →</a>)}
+    </p>
+  </section>
+</Shell>
+
+<style>
+  .res-head .v4-lede {
+    margin-top: 1rem;
+  }
+  .toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 2rem;
+  }
+  .toc a {
+    font: 0.72rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    text-decoration: none;
+    padding: 0.7rem 1rem;
+    border: 1px solid var(--wash);
+    border-radius: 999px;
+  }
+  .toc a:hover {
+    border-color: var(--ink);
+  }
+  .v4-sec:not(.res-head) {
+    padding-top: clamp(2.5rem, 6vw, 4rem);
+  }
+  .v4-sec > .kicker {
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--ink);
+  }
+  .guides {
+    list-style: none;
+    margin: 1.25rem 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .guides li {
+    border: 1px dashed var(--stone);
+    padding: 1.25rem;
+    position: relative;
+  }
+  .guides h3,
+  .group h3 {
+    margin: 0;
+    font-weight: 400;
+    font-size: 1.25rem;
+  }
+  .guides p {
+    margin: 0.5rem 0 0;
+    font: 0.82rem/1.55 var(--font-mono);
+    color: #4a4740;
+  }
+  .soon {
+    display: inline-block;
+    margin-top: 0.9rem;
+    font: 0.62rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    background: #f1e4c4;
+    border: 1px solid #d9c08a;
+    color: #7a5a1c;
+    padding: 0.35rem 0.5rem;
+  }
+  .empty {
+    margin: 1.25rem 0 0;
+    padding: 1.5rem;
+    border: 1px dashed var(--stone);
+    font: 0.85rem/1.55 var(--font-mono);
+    color: var(--stone);
+  }
+  .groups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2rem 3rem;
+    margin-top: 1.5rem;
+  }
+  .group h3 {
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--ink);
+  }
+  .q {
+    border-bottom: 1px solid var(--wash);
+  }
+  .q summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem 0;
+    font-size: 1.05rem;
+    line-height: 1.35;
+  }
+  .q summary::-webkit-details-marker {
+    display: none;
+  }
+  .q p {
+    margin: 0 0 1.1rem;
+    font: 0.84rem/1.65 var(--font-mono);
+    color: #3d3b35;
+  }
+  .plus {
+    position: relative;
+    flex: none;
+    width: 0.8rem;
+    height: 0.8rem;
+  }
+  .plus::before,
+  .plus::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1.5px;
+    margin-top: -0.75px;
+    background: currentColor;
+    transition: transform 0.2s;
+  }
+  .plus::after {
+    transform: rotate(90deg);
+  }
+  .q[open] .plus::after {
+    transform: rotate(0deg);
+  }
+  .legal {
+    display: flex;
+    gap: 2rem;
+    margin: 1.25rem 0 0;
+  }
+  .legal a {
+    color: var(--emerald);
+    text-underline-offset: 0.2em;
+  }
+  @media (max-width: 52rem) {
+    .guides,
+    .groups {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

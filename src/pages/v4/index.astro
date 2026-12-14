@@ -1,0 +1,321 @@
+---
+// Landing v4 preview (Brais, 14 Dec): benefit first, proof before the click, detail behind "+ Under the hood".
+// Lives beside the live landing; nothing else links here.
+import Shell from "../../components/v4/Shell.astro";
+import ExampleCard from "../../components/v4/ExampleCard.astro";
+import HowItWorks from "../../components/v4/HowItWorks.astro";
+import { V4, APP_HREF, DEMO_HREF, STATS_HREF, RESOURCES } from "../../v4-copy";
+
+const { hero, dollars: d, faq, close } = V4;
+---
+<Shell>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="kicker">{hero.kicker}</p>
+      <h1 id="hero-title">{hero.title.map((l) => <span>{l}</span>)}</h1>
+      <p class="lede">{hero.lede}</p>
+      <div class="cta">
+        <a class="v4-btn lg" href={APP_HREF}>{V4.launch}</a>
+        <a class="v4-btn ghost lg" href={DEMO_HREF}>{V4.demo}</a>
+      </div>
+      <ul class="trust">
+        {hero.trust.map((t) => <li>{t}</li>)}
+      </ul>
+      <p class="risk">{hero.risk} <a href={hero.riskLink.href}>{hero.riskLink.label}</a></p>
+    </div>
+    <div class="hero-card">
+      <ExampleCard />
+    </div>
+  </section>
+
+  <HowItWorks />
+
+  <section class="v4-sec dollars" id="stats" aria-labelledby="dollars-title">
+    <div class="dollars-copy">
+      <p class="kicker">{d.kicker}</p>
+      <h2 id="dollars-title" class="v4-h2">{d.title}</h2>
+      <p class="v4-lede">{d.body}</p>
+    </div>
+    <div class="stats-box">
+      <div class="stats-head">
+        <p class="mono-label">{d.statsTitle}</p>
+        <p class="asof">{d.asOf}</p>
+      </div>
+      <dl class="stats">
+        {d.stats.map((s) => (
+          <div>
+            <dt>{s.label}</dt>
+            <dd>{s.value}{"unit" in s && s.unit && <span>{s.unit}</span>}</dd>
+          </div>
+        ))}
+      </dl>
+      <div class="stats-foot">
+        <p>{d.statsNote}</p>
+        <a class="v4-btn" href={STATS_HREF}>{d.statsLink} →</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="v4-sec faq" id="faq" aria-labelledby="faq-title">
+    <p class="kicker">{faq.kicker}</p>
+    <h2 id="faq-title" class="v4-h2">{faq.title}</h2>
+    <div class="qs">
+      {faq.items.map((it) => (
+        <details class="q">
+          <summary>{it.q}<span class="plus" aria-hidden="true"></span></summary>
+          <p>
+            {it.a}
+            {"link" in it && it.link && <> <a href={it.link.href}>{it.link.label}</a></>}
+          </p>
+        </details>
+      ))}
+    </div>
+    <a class="more" href={`${RESOURCES}#faq`}>{faq.more} →</a>
+  </section>
+
+  <section class="v4-sec close" aria-labelledby="close-title">
+    <h2 id="close-title" class="v4-h2">{close.title}</h2>
+    <p class="v4-lede">{close.body}</p>
+    <div class="cta">
+      <a class="v4-btn lg" href={APP_HREF}>{V4.launch}</a>
+      <a class="v4-btn ghost lg" href={DEMO_HREF}>{V4.demo}</a>
+    </div>
+  </section>
+</Shell>
+
+<style>
+  .hero {
+    max-width: var(--w);
+    margin: 0 auto;
+    padding: clamp(2.5rem, 7vw, 5rem) var(--gut) 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: clamp(2rem, 5vw, 4rem);
+    align-items: center;
+  }
+  h1 {
+    margin: 1rem 0 0;
+    font-weight: 400;
+    font-size: clamp(2.6rem, 5.6vw, 4.6rem);
+    line-height: 1.02;
+    letter-spacing: -0.01em;
+  }
+  h1 span {
+    display: block;
+  }
+  .lede {
+    margin: 1.4rem 0 0;
+    font-size: clamp(1.1rem, 1.6vw, 1.3rem);
+    line-height: 1.45;
+    max-width: 28ch;
+  }
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.85rem;
+    margin-top: 2rem;
+  }
+  .trust {
+    list-style: none;
+    margin: 1.75rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.45rem;
+    font: 0.78rem/1.45 var(--font-mono);
+    color: #4a4740;
+  }
+  .trust li {
+    display: flex;
+    gap: 0.6rem;
+    align-items: baseline;
+  }
+  .trust li::before {
+    content: "";
+    flex: none;
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: var(--emerald);
+    transform: translateY(-0.05rem);
+  }
+  .risk {
+    margin: 1rem 0 0;
+    font: 0.72rem/1.45 var(--font-mono);
+    color: var(--stone);
+  }
+  .risk a {
+    color: var(--ink);
+    text-underline-offset: 0.2em;
+  }
+
+  .dollars {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: clamp(2rem, 5vw, 4rem);
+    align-items: start;
+  }
+  .dollars .v4-lede {
+    margin-top: 1.25rem;
+  }
+  .stats-box {
+    border: 1px solid var(--ink);
+    background: rgba(244, 240, 230, 0.92);
+    padding: 1.5rem;
+  }
+  .stats-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .asof {
+    margin: 0;
+    font: 0.68rem/1 var(--font-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--stone);
+  }
+  .stats {
+    margin: 1.25rem 0 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--wash);
+  }
+  .stats > div {
+    padding: 1.1rem 0 1.1rem;
+    border-bottom: 1px solid var(--wash);
+  }
+  .stats > div:nth-child(odd) {
+    padding-right: 1rem;
+    border-right: 1px solid var(--wash);
+  }
+  .stats > div:nth-child(even) {
+    padding-left: 1.25rem;
+  }
+  .stats dt {
+    font: 0.68rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--stone);
+  }
+  .stats dd {
+    margin: 0.55rem 0 0;
+    font-size: clamp(1.6rem, 3vw, 2.2rem);
+    line-height: 1;
+  }
+  .stats dd span {
+    font: 0.72rem var(--font-mono);
+    letter-spacing: 0.08em;
+    margin-left: 0.35rem;
+  }
+  .stats-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-top: 1.25rem;
+  }
+  .stats-foot p {
+    margin: 0;
+    font: 0.75rem/1.45 var(--font-mono);
+    color: #4a4740;
+    max-width: 30ch;
+  }
+
+  .qs {
+    margin-top: 2rem;
+    border-top: 1px solid var(--ink);
+  }
+  .q {
+    border-bottom: 1px solid var(--wash);
+  }
+  .q summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 1.2rem 0;
+    font-size: 1.2rem;
+    line-height: 1.35;
+  }
+  .q summary::-webkit-details-marker {
+    display: none;
+  }
+  .q p {
+    margin: 0 0 1.3rem;
+    max-width: 64ch;
+    font: 0.88rem/1.65 var(--font-mono);
+    color: #3d3b35;
+  }
+  .q p a,
+  .more {
+    color: var(--emerald);
+    text-underline-offset: 0.2em;
+  }
+  .more {
+    display: inline-block;
+    margin-top: 1.5rem;
+    font: 0.78rem/1 var(--font-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .plus {
+    position: relative;
+    flex: none;
+    width: 0.9rem;
+    height: 0.9rem;
+  }
+  .plus::before,
+  .plus::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1.5px;
+    margin-top: -0.75px;
+    background: currentColor;
+    transition: transform 0.2s;
+  }
+  .plus::after {
+    transform: rotate(90deg);
+  }
+  .q[open] .plus::after {
+    transform: rotate(0deg);
+  }
+
+  .close {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .close .v4-h2 {
+    max-width: none;
+  }
+  .close .v4-lede {
+    margin: 1rem 0 0;
+  }
+  .close .cta {
+    justify-content: center;
+  }
+
+  @media (max-width: 60rem) {
+    .hero,
+    .dollars {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 26rem) {
+    .cta .v4-btn {
+      flex: 1;
+    }
+    .stats > div:nth-child(even) {
+      padding-left: 0.85rem;
+    }
+  }
+</style>
