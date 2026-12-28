@@ -1,2 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /ops
+
+Sitemap: https://mamoru.lol/sitemap.xml
