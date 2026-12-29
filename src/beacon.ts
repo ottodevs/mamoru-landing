@@ -9,12 +9,16 @@
 
 /** The public site token of mamoru.lol, the one the app's pages already carry. It identifies, it does not authorize. */
 const TOKEN = "8610ebfcab1045af880f72a77b13a146";
-/** With the token in the address: Cloudflare's documented form for a tag that a script adds. */
 const SRC = "https://static.cloudflareinsights.com/beacon.min.js";
 
+/**
+ * The token goes in `data-cf-beacon`, never in the address: a module has no `document.currentScript`, so the script
+ * finds its own tag by that attribute. With `?token=` it loads, finds no token and sends nothing.
+ */
 export const BEACON_SNIPPET = `if (location.hostname === "mamoru.lol" && !/^\\/ops(\\/|$)/i.test(location.pathname)) {
   const s = document.createElement("script");
   s.type = "module";
-  s.src = "${SRC}?token=${TOKEN}";
+  s.setAttribute("data-cf-beacon", '{"token": "${TOKEN}"}');
+  s.src = "${SRC}";
   document.head.append(s);
 }`;
