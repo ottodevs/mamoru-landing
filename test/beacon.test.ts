@@ -11,7 +11,11 @@ const read = (path: string): string => readFileSync(join(root, path), "utf8");
 function run(url: string): Array<Record<string, string>> {
   const added: Array<Record<string, string>> = [];
   const document = {
-    createElement: () => ({}),
+    createElement: () => {
+      const el: Record<string, string> = {};
+      Object.defineProperty(el, "setAttribute", { value: (name: string, value: string) => void (el[name] = value) });
+      return el;
+    },
     head: { append: (el: Record<string, string>) => added.push(el) },
   };
   new Function("location", "document", BEACON_SNIPPET)(new URL(url), document);
@@ -24,7 +28,9 @@ describe("visit counter (otto/mamoru-astro#73)", () => {
       const [s, ...rest] = run(`https://mamoru.lol${path}`);
       expect(rest).toEqual([]);
       expect(s!.type).toBe("module");
-      expect(s!.src).toMatch(/^https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js\?token=[0-9a-f]{32}$/);
+      expect(s!.src).toBe("https://static.cloudflareinsights.com/beacon.min.js");
+      // The only place the script reads the token from when its tag is a module.
+      expect(JSON.parse(s!["data-cf-beacon"]!)).toEqual({ token: expect.stringMatching(/^[0-9a-f]{32}$/) });
     }
   });
 
