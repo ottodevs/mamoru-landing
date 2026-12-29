@@ -1,17 +1,21 @@
 ---
 import "../styles/global.css";
+import { BEACON_SNIPPET } from "../beacon";
 interface Props {
   title?: string;
   description?: string;
   canonical?: string;
   /** Browser chrome and overscroll tint; the landing on Kami A passes its paper colour. */
   themeColor?: string;
+  /** A public page whose visits are counted (src/beacon.ts). Off for the teaser, the 404 and the private mockups. */
+  counted?: boolean;
 }
 const {
   title = "Mamoru.lol",
   description = "Savings, automated.",
   canonical,
   themeColor = "#F8F5EF",
+  counted = false,
 } = Astro.props;
 ---
 <!doctype html>
@@ -35,6 +39,7 @@ const {
       crossorigin
     />
     <title>{title}</title>
+    {counted && <script is:inline type="module" set:html={BEACON_SNIPPET} />}
   </head>
   <body>
     <slot />

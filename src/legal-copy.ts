@@ -110,9 +110,9 @@ export const TERMS: LegalDoc = {
 export const PRIVACY: LegalDoc = {
   path: "/privacy",
   title: "Privacy",
-  updated: UPDATED,
+  updated: "29 December 2026",
   summary:
-    "Mamoru is an open-source project run by its contributors, not a company. We keep as little about you as we can. No ads, no third-party analytics, nothing sold. This page lists what we keep and why.",
+    "We are cypherpunks first. Mamoru is an open-source project run by its contributors, not a company, and we keep as little about you as we can. No ads. We will never sell your data. This page lists what we keep and why.",
   sections: [
     {
       heading: "What we keep",
@@ -132,6 +132,14 @@ export const PRIVACY: LegalDoc = {
       ],
     },
     {
+      heading: "Visits",
+      body: [
+        "We count visits to mamoru.lol and the app for one reason: to see what works and make Mamoru better.",
+        "Cloudflare Web Analytics does the counting: the page, the site you came from, your country, your type of device and browser, and how fast the page loaded. It sets no cookie and stores nothing on your device. Cloudflare discards your IP address and gives us totals, not people.",
+        "On our side, only the contributors see those totals. We never sell them or use them to follow you.",
+      ],
+    },
+    {
       heading: "Your IP address",
       body: [
         "We use it only to stop abuse, such as too many sign-ups or messages at once. We keep it only in hashed form, and only as long as that limit needs it.",
@@ -140,7 +148,7 @@ export const PRIVACY: LegalDoc = {
     {
       heading: "Who else sees data",
       body: [
-        "Cloudflare hosts mamoru.lol and the app and keeps short-lived request logs.",
+        "Cloudflare hosts mamoru.lol and the app, keeps short-lived request logs and counts visits, as described above.",
         "Blockchain nodes (RPC providers) receive the requests needed to read and send transactions. Circle sees the transfers it handles when funds move between chains.",
         "Price and pool data providers receive no personal data.",
         "Feedback is shared with the contributors in our internal chat. Emails are sent through Loops.",

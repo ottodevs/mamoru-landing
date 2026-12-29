@@ -37,5 +37,5 @@ Each release is announced in Mattermost `#mamoru` by `@mamorusan`.
 
 - The `/ops` gate is never weakened: every route returns data only with a valid allowlisted session, fragment requests included.
 - No secrets, emails or RPC URLs in the repo, in rendered pages or in logs.
-- With no experiment running, the public pages answer exactly as the static build: no cookie, no injected script.
+- With no experiment running, the public pages answer exactly as the static build: no cookie, no injected script. The visit counter (`src/beacon.ts`) is part of the static build, runs only on public pages of `mamoru.lol`, and `/privacy` describes it: change one, change the other.
 - Design language: washi paper, ink, serif figures, hairline rules. No cards with shadows, colored accent borders or emoji.
