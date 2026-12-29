@@ -136,7 +136,7 @@ export const PRIVACY: LegalDoc = {
       body: [
         "We count visits to mamoru.lol and the app for one reason: to see what works and make Mamoru better.",
         "Cloudflare Web Analytics does the counting: the page, the site you came from, your country, your type of device and browser, and how fast the page loaded. It sets no cookie and stores nothing on your device. Cloudflare discards your IP address and gives us totals, not people.",
-        "Only the people who build Mamoru see those totals. We never sell them or use them to follow you.",
+        "On our side, only the contributors see those totals. We never sell them or use them to follow you.",
       ],
     },
     {
