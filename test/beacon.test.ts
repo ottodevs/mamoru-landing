@@ -30,7 +30,7 @@ describe("visit counter (otto/mamoru-astro#73)", () => {
       expect(s!.type).toBe("module");
       expect(s!.src).toBe("https://static.cloudflareinsights.com/beacon.min.js");
       // The only place the script reads the token from when its tag is a module.
-      expect(JSON.parse(s!["data-cf-beacon"]!)).toEqual({ token: expect.stringMatching(/^[0-9a-f]{32}$/) });
+      expect(JSON.parse(s!["data-cf-beacon"]!)).toEqual({ token: expect.stringMatching(/^[0-9a-f]{32}$/), send: { to: "/cdn-cgi/rum" } });
     }
   });
 
