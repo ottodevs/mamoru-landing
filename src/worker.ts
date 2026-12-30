@@ -31,6 +31,7 @@
  * /ops/experiments is that same gate, read-only: the A/B ledger declared in
  * src/experiments.ts. Variants are served at serveSite() via src/exp-rewrite.ts;
  * POST /api/exp/event is the client goal beacon (src/exp-events.ts).
+ * POST /api/visit adds a page view to the day's totals (src/visits.ts).
  * The cron (hourly, plus 00:05 UTC) upserts today's metrics_daily row.
  * /open is the built file for that page. Browsers never fetch it by path.
  */
@@ -129,6 +130,7 @@ import {
   withStagingMeta,
 } from "./staging-preview";
 import { esc, normalizeEmail, sameSecret } from "./text";
+import { handleVisit, type VisitEnv } from "./visits";
 
 export interface Env {
   /** Worker secret: comma-separated emails allowed into /ops. Unset = nobody. */
@@ -141,6 +143,8 @@ export interface Env {
   LOOPS_API_KEY?: string;
   LOOPS_TRANSACTIONAL_ID?: string;
   MAMORU_DB?: D1Db;
+  VISITS_DB?: VisitEnv["VISITS_DB"];
+  VISIT_LIMIT?: VisitEnv["VISIT_LIMIT"];
   BASE_RPC_URL?: string;
   ETHEREUM_RPC_URLS?: string;
   MONAD_RPC_URLS?: string;
@@ -1462,6 +1466,8 @@ async function dispatch(request: Request, env: Env, ctx?: Background): Promise<R
     if (path === "/api/notify") return handleNotify(request, env, ctx);
 
     if (path === "/api/exp/event") return handleExpEvent(request, env, ctx);
+
+    if (path === "/api/visit") return handleVisit(request, env, ctx);
 
     const doc = homeDocument(path);
     if (doc === "hidden") return notFound();

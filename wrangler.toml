@@ -54,6 +54,21 @@ binding = "MAMORU_DB"
 database_name = "mamoru"
 database_id = "682b2a66-d9d4-49e5-ac78-596d002d02ca"
 
+# Daily visit totals (src/visits.ts, noema/sys#121). Its own database: whatever a public counter receives, the app's
+# database is out of reach.
+[[d1_databases]]
+binding = "VISITS_DB"
+database_name = "mamoru-visits"
+database_id = "78118637-0ba5-442f-9e45-55135e4fe8a1"
+migrations_dir = "migrations/visits"
+
+# Refuses a flood of /api/visit before it reaches that database: one shared key, so no IP address is needed. Per
+# Cloudflare location. Without this binding no visit is counted.
+[[ratelimits]]
+name = "VISIT_LIMIT"
+namespace_id = "121001"
+simple = { limit = 120, period = 60 }
+
 # LAB_RUNNER_SECRET: not set here (secrets never are) — set once with
 # `wrangler secret put LAB_RUNNER_SECRET` (prod only). Signs /ops/lab/runner/*
 # (lab-sign.ts, lab-runner-auth.ts, otto/mamoru-astro#28): without it those routes
@@ -92,6 +107,7 @@ routes = []
 # Deliberately empty: no service bindings, no KV. See note above.
 services = []
 kv_namespaces = []
+ratelimits = []
 
 # No cron on staging: it has no D1 binding. Keep it that way: experiments'
 # exp_events writes (src/exp-store.ts) are gated on env.MAMORU_DB being
@@ -127,6 +143,7 @@ routes = []
 services = []
 kv_namespaces = []
 d1_databases = []
+ratelimits = []
 
 [env.previews.triggers]
 crons = []
