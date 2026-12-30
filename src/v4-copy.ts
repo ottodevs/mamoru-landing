@@ -1,5 +1,5 @@
 /**
- * Landing v4 preview (Brais, 14 Dec): benefit first, the technical detail behind "+ Under the hood".
+ * Landing v4 preview (Brais, 14 Dec): benefit first, the technical detail in Resources.
  * Every word of /v4 and /v4/resources lives here. Facts follow the v8 copy on staging (open-copy.ts there) and the app
  * on beta. The example card uses the app's example account (otto/mamoru#520, a Lab replay of 10,530 USDC).
  */
@@ -13,7 +13,7 @@ export const RESOURCES = "/v4/resources";
 
 export const V4 = {
   title: "Mamoru · Beyond holding",
-  description: "Your stablecoins deserve more than a place to sit. Pick a strategy and relax.",
+  description: "Stablecoins deserve more than a place to sit. Pick a strategy and relax.",
   nav: [
     { href: `${HOME}#how`, label: "How it works" },
     { href: `${HOME}#stats`, label: "Stats" },
@@ -24,9 +24,9 @@ export const V4 = {
   menu: "Menu",
 
   hero: {
-    kicker: "Your smart money account.",
-    title: "Beyond holding.",
-    lede: "Your stablecoins deserve more than a place to sit. Pick a strategy and relax.",
+    kicker: "Your smart money account",
+    title: "Beyond holding",
+    lede: "Stablecoins deserve more than a place to sit. Pick a strategy and relax.",
     trust: ["Non-custodial", "No token", "No lockup"],
     risk: "Returns are not guaranteed. Your balance can go down.",
     riskLink: { label: "Read the risks", href: "https://mamoru.lol/risks" },
@@ -61,7 +61,7 @@ export const V4 = {
     steps: [
       { n: "01", title: "Deposit USDC", body: "Sign in with a passkey and send USDC on Base in seconds." },
       { n: "02", title: "Automated allocation", body: "Mamoru manages your capital for you." },
-      { n: "03", title: "Markets change.\nMamoru adapts.", body: "Earned USDC keeps working automatically." },
+      { n: "03", title: "Markets change.\nMamoru adapts.", body: "The mix follows, on its own." },
     ],
     // Brais, 14 Dec: one account through the three scenes, 0 → 10,500.00 → 10,518.40 (a harvest, accelerated).
     // Each scene's time bar: what it is doing, in order (Brais, 14 Dec: if one scene has a time bar, all do).
@@ -77,34 +77,26 @@ export const V4 = {
       ],
     },
     // Moving between the vault and bitcoin by itself is not live: Brais's one pager calls it "Automatic (next)".
-    s3: { phases: ["Market moves", "Mamoru adapts", "Keeps working"], next: "Automatic · Next", market: "Market", earned: "+ 18.40 USDC yield earned", from: 10500, to: 10518.4, withdraw: "Withdraw anytime" },
+    s3: { phases: ["Market moves", "Mamoru adapts", "Keeps working"], next: "Automatic · Next", from: 10500, to: 10518.4, withdraw: "Withdraw anytime" },
     unit: "USDC",
     balance: "Balance",
     play: "Play",
     pause: "Pause",
   },
 
-  hood: {
-    summary: "Under the hood",
-    rows: [
-      { name: "Stable", what: "USDC lent through Morpho and Aave vaults." },
-      { name: "cbBTC", what: "Exposure to bitcoin through cbBTC." },
-    ],
-    note: "All on Base. Bitcoin can rise or fall, and the vault can lose if borrowers do not repay.",
-  },
-
   dollars: {
     kicker: "Beyond holding. See the data.",
-    title: "Don't just Mamoru. See it for yourself.",
+    title: "Don't just trust Mamoru\nSee it for yourself",
     body: "See what happens onchain. Track capital allocation, portfolio performance and Mamoru's activity through real data.",
     statsTitle: "Mamoru accounts, all together",
-    // Fixed figures from the public GET /api/stats (app.mamoru.lol/stats), read 14 Dec 2026 13:46 UTC.
-    asOf: "As of 14 Dec 2026",
+    // The same figures, names and formats as app.mamoru.lol/stats (GET /api/stats), read 30 Dec 2026. The API sends no
+    // CORS header, so the page cannot read them live yet.
+    asOf: "Updated 30 Dec 2026, 16:58 UTC",
     stats: [
-      { value: "77", label: "Accounts" },
-      { value: "8,437", unit: "USDC", label: "Deposited" },
-      { value: "452.63", unit: "USDC", label: "Earned so far" },
-      { value: "84.5%", label: "Held in stablecoins" },
+      { value: "79", label: "Total accounts" },
+      { value: "$11,574", label: "Total value" },
+      { value: "$650.11", label: "Total earned" },
+      { value: "77%", label: "In USDC" },
     ],
     statsNote: "Past results are not a promise. Live figures, by day, on Stats.",
     statsLink: "Open Stats",
@@ -115,9 +107,17 @@ export const V4 = {
     title: "Straight Answers",
     items: [
       {
+        q: "Can I withdraw at any time?",
+        a: "Yes, there is no lockup. You choose how much and where it goes, and confirm with your passkey. Swaps and network fees apply.",
+      },
+      {
         q: "Can I lose money?",
         a: "Yes. Bitcoin can rise or fall, and the vault can lose if borrowers do not repay. Smart contracts and USDC carry their own risks.",
         link: { label: "Read the risks", href: "https://mamoru.lol/risks" },
+      },
+      {
+        q: "What does Mamoru cost?",
+        a: "Mamoru keeps 10% of the yield it collects for you, taken at your next withdrawal. Nothing on deposits. No yield, no fee.",
       },
     ],
     more: "All questions",

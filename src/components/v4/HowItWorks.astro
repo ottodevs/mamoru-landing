@@ -2,11 +2,10 @@
 // "How it works" (Brais, 14 and 30 Dec): one panel driven by the three steps under it. On the left, the account; on the
 // right, the grains (the drawing chosen for Mamoru Strategies): the money pours in, takes its strategy and follows the
 // market. Auto-advance ~4.8 s with a progress line on the active step's top edge; a click jumps there and pauses;
-// hovering a step pauses. "+ Under the hood" below, closed.
+// hovering a step pauses.
 import { V4 } from "../../v4-copy";
 
 const h = V4.how;
-const u = V4.hood;
 const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // The same drawing at the size of a letter, for the two options.
 const mini = (mix: boolean) =>
@@ -65,16 +64,11 @@ const mini = (mix: boolean) =>
 
           <!-- 03 Markets change. Mamoru adapts. -->
           <div class="scene" id="scene-2" role="tabpanel" aria-labelledby="step-2" data-scene="2" data-phases={JSON.stringify(h.s3.phases)} hidden>
-            <p class="toast"><span class="coin sm" aria-hidden="true">$</span>{h.s3.earned}</p>
             <div>
               <p class="lbl">{h.balance}</p>
-              <p class="num"><span data-count data-from={h.s3.from} data-to={h.s3.to} data-delay="1000">{fmt(h.s3.to)}</span><i>{h.unit}</i></p>
+              <p class="num"><span data-count data-from={h.s3.from} data-to={h.s3.to} data-even>{fmt(h.s3.to)}</span><i>{h.unit}</i></p>
             </div>
-            <div class="mkt" aria-hidden="true">
-              <span>{h.s3.market}</span>
-              <svg viewBox="0 0 100 30" preserveAspectRatio="none"><path data-market d="M0,6 L40,8 L52,24 L100,23" /></svg>
-            </div>
-            <span class="wd">{h.s3.withdraw}</span>
+            <p class="signed"><span class="ok" aria-hidden="true">✓</span>{h.s3.withdraw}</p>
           </div>
         </div>
         <div class="art" aria-hidden="true"><canvas data-grains></canvas></div>
@@ -98,24 +92,10 @@ const mini = (mix: boolean) =>
       ))}
     </ol>
   </div>
-
-  <details class="hood">
-    <summary><span class="plus" aria-hidden="true"></span>{u.summary}</summary>
-    <div class="hood-in">
-      <table>
-        <tbody>
-          {u.rows.map((r) => (
-            <tr><td><strong>{r.name}</strong> {r.what}</td></tr>
-          ))}
-        </tbody>
-      </table>
-      <p>{u.note}</p>
-    </div>
-  </details>
 </section>
 
 <script>
-  import { Grains, SCENE_S, market, type Mode } from "./grains";
+  import { Grains, SCENE_S, type Mode } from "./grains";
 
   const root = document.querySelector<HTMLElement>("[data-story]");
   if (root) {
@@ -126,7 +106,6 @@ const mini = (mix: boolean) =>
     const time = root.querySelector<HTMLElement>("[data-time]")!;
     const ph = root.querySelector<HTMLElement>("[data-ph]")!;
     const next = root.querySelector<HTMLElement>("[data-next]")!;
-    const line = root.querySelector<SVGPathElement>("[data-market]")!;
     const STEP = parseInt(getComputedStyle(root).getPropertyValue("--step-ms")) || 4800;
     const SCENE = SCENE_S * 1000; // every scene's animation and its time bar
     const MODES: Mode[] = ["deposit", "allocate", "adapt"];
@@ -142,25 +121,19 @@ const mini = (mix: boolean) =>
     const raf: number[] = [];
     const phaseTimers: number[] = [];
 
-    // The market of scene 03: the line and the ring of grains follow the same price.
-    field.onframe = (t) => {
-      if (at !== 2 || reduced) return;
-      let d = "";
-      for (let i = 0; i <= 60; i++) d += `${i ? "L" : "M"}${((i / 60) * 100).toFixed(1)},${(26 - 20 * market(t - (1 - i / 60) * 4.5)).toFixed(2)}`;
-      line.setAttribute("d", d);
-    };
-
     const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    // Count a figure from data-from to data-to, after data-delay, over data-ms (ease-out).
+    // Count a figure from data-from to data-to, after data-delay, over data-ms (ease-out). data-even: at one pace, for the
+    // whole scene.
     const count = (el: HTMLElement) => {
       const from = Number(el.dataset.from), to = Number(el.dataset.to);
-      const delay = Number(el.dataset.delay ?? 0), ms = Number(el.dataset.ms ?? 1200);
+      const even = "even" in el.dataset;
+      const delay = Number(el.dataset.delay ?? 0), ms = even ? SCENE : Number(el.dataset.ms ?? 1200);
       if (reduced) return void (el.textContent = fmt(to));
       el.textContent = fmt(from);
       const t0 = performance.now() + delay;
       const step = (t: number) => {
         const k = Math.min(1, Math.max(0, (t - t0) / ms));
-        el.textContent = fmt(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+        el.textContent = fmt(from + (to - from) * (even ? k : 1 - Math.pow(1 - k, 3)));
         if (k < 1) raf.push(requestAnimationFrame(step));
       };
       raf.push(requestAnimationFrame(step));
@@ -364,12 +337,6 @@ const mini = (mix: boolean) =>
     color: var(--paper);
     font: 700 1rem/1 var(--font-mono);
   }
-  .coin.sm {
-    width: 1.6rem;
-    height: 1.6rem;
-    font-size: 0.75rem;
-  }
-
   .time {
     display: flex;
     align-items: center;
@@ -558,59 +525,6 @@ const mini = (mix: boolean) =>
     animation-name: mark;
   }
 
-  /* 03 */
-  .toast {
-    margin: 0;
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    border: 1px solid var(--emerald);
-    color: var(--emerald);
-    font: 0.78rem/1 var(--font-mono);
-    padding: 0.4rem 0.75rem 0.4rem 0.4rem;
-  }
-  .on .toast {
-    animation: drop 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.4s both;
-  }
-  .mkt {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    padding: 0.7rem 0;
-    border-top: 1px solid var(--wash);
-    border-bottom: 1px solid var(--wash);
-    font: 0.68rem/1 var(--font-mono);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: #5d5a52;
-  }
-  .mkt svg {
-    flex: 1;
-    min-width: 0;
-    height: 2.6rem;
-    overflow: visible;
-  }
-  .mkt path {
-    fill: none;
-    stroke: var(--ink);
-    stroke-width: 1.75;
-    vector-effect: non-scaling-stroke;
-  }
-  .wd {
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    height: 2.5rem;
-    padding: 0 1rem;
-    border: 1.5px solid var(--ink);
-    border-bottom-width: 4px;
-    background: #e6dfd0;
-    font: 0.72rem/1 var(--font-mono);
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-  }
-
   /* Steps: three separate cards with air between them. Each has a top bar (the clickable cue); the active one's
      top bar is the auto-advance progress. */
   .steps {
@@ -709,73 +623,9 @@ const mini = (mix: boolean) =>
     transform: translateX(3px);
   }
 
-  .hood {
-    margin-top: 1.25rem;
-  }
-  .hood summary {
-    list-style: none;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.6rem 0;
-    font: 0.75rem/1 var(--font-mono);
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    border-bottom: 1px solid var(--ink);
-  }
-  .hood summary::-webkit-details-marker {
-    display: none;
-  }
-  .hood summary:focus-visible {
-    outline: 2px solid var(--emerald);
-    outline-offset: 3px;
-  }
-  .plus {
-    position: relative;
-    width: 0.8rem;
-    height: 0.8rem;
-  }
-  .plus::before,
-  .plus::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 50%;
-    height: 1.5px;
-    margin-top: -0.75px;
-    background: currentColor;
-    transition: transform 0.2s;
-  }
-  .plus::after {
-    transform: rotate(90deg);
-  }
-  .hood[open] .plus::after {
-    transform: rotate(0deg);
-  }
-  .hood-in {
-    max-width: 40rem;
-    padding: 1rem 0 0;
-  }
-  .hood table {
-    border-collapse: collapse;
-    width: 100%;
-  }
-  .hood td {
-    padding: 0.45rem 0;
-    border-bottom: 1px solid var(--wash);
-  }
-  .hood-in p {
-    margin: 0.75rem 0 0;
-    font: 0.8rem/1.6 var(--font-mono);
-    color: #4a4740;
-  }
-
   @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   @keyframes slidein { from { opacity: 0; transform: translateY(-14px) scale(0.98); } to { opacity: 1; transform: none; } }
-  @keyframes drop { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
   @keyframes pop { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: none; } }
   @keyframes blink { 50% { opacity: 0.25; } }
   @keyframes fill { from { width: 0; } to { width: 100%; } }
@@ -803,6 +653,9 @@ const mini = (mix: boolean) =>
     .scene {
       justify-content: space-between;
       gap: 1.1rem;
+    }
+    #scene-2 {
+      justify-content: center;
     }
     .time {
       padding: 0 1.1rem 1rem;

@@ -27,7 +27,7 @@ export const SCENE_S = 3.8;
 
 /** The market, as a drawing: it falls, it comes back, and it means nothing. 1 is up, 0 is down. */
 const CYCLE = 10.4;
-export const market = (t: number) => {
+const market = (t: number) => {
   if (t <= 0) return 1 + 0.05 * Math.sin(t * 3.1);
   const c = t % CYCLE;
   return 1 - ramp(c, 0.3, 1.3) + ramp(c, 5.5, 6.7) + 0.05 * Math.sin(t * 3.1) + 0.035 * Math.sin(t * 7.3);
@@ -59,7 +59,6 @@ export class Grains {
   private pointer = { x: 0, y: 0, on: false };
   /** The scene stops moving at this second (a paused story does not move for ever). */
   limit = Infinity;
-  onframe?: (t: number) => void;
 
   /** `words` is what an "around" drawing leaves room for. */
   constructor(private canvas: HTMLCanvasElement, private still: boolean, private words?: HTMLElement) {
@@ -138,7 +137,7 @@ export class Grains {
     const cx = W / 2, cy = H / 2;
     const R = Math.min(W, H) * 0.5 * 0.86;
     const u = R * Math.sqrt(0.93 / N);
-    const born = mode === "allocate" ? clamp((t - 1) * 6, 0, 18) : mode === "adapt" ? 18 + clamp((t - 0.6) * 8, 0, 18) : 0;
+    const born = mode === "allocate" ? clamp((t - 1) * 6, 0, 18) : mode === "adapt" ? 18 + 18 * clamp(t / SCENE_S) : 0;
     const part = mode === "adapt" ? inVault(t) : 0.7;
     const n = N * part;
     const open = mode === "allocate" ? ramp(t, 1.9, 2.7) : mode === "adapt" ? 1 : 0;
@@ -251,6 +250,5 @@ export class Grains {
       }
       ctx.fill();
     }
-    this.onframe?.(t);
   }
 }
