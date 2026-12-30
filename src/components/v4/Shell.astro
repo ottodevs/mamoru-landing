@@ -27,8 +27,8 @@ const nav = V4.nav.map((n) => ({ ...n, href: current ? n.href : n.href.replace(`
           ))}
         </nav>
         <div class="v4-actions">
-          <a class="v4-btn ghost hide-sm" href={DEMO_HREF}>{V4.demo}</a>
           <a class="v4-btn" href={APP_HREF}>{V4.launch}</a>
+          <a class="v4-btn ghost hide-sm" href={DEMO_HREF}>{V4.demo}</a>
           <button class="v4-menu" type="button" aria-expanded="false" aria-controls="v4-drawer" data-menu>
             <span class="sr">{V4.menu}</span>
             <span class="bars" aria-hidden="true"></span>

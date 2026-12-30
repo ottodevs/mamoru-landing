@@ -19,7 +19,6 @@ const last = { x: x(c.series.length - 1), y: y(c.series[c.series.length - 1]) };
   <div class="ex-top" aria-hidden="true">
     {c.tabs.map((t, i) => <span class:list={["ex-tab", { on: i === 0 }]}>{t}</span>)}
   </div>
-  <p class="ex-tag">{c.tag}</p>
   <div class="ex-body">
     <div class="ex-figs">
       <p class="mono-label">{c.label}</p>
@@ -73,22 +72,11 @@ const last = { x: x(c.series.length - 1), y: y(c.series[c.series.length - 1]) };
     color: var(--ink);
     border-bottom: 2px solid var(--emerald);
   }
-  .ex-tag {
-    margin: 0.9rem 1.25rem 0;
-    display: inline-block;
-    background: #f1e4c4;
-    border: 1px solid #d9c08a;
-    color: #7a5a1c;
-    font: 0.66rem/1 var(--font-mono);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    padding: 0.45rem 0.6rem;
-  }
   .ex-body {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     gap: 1.25rem;
-    padding: 0.9rem 1.25rem 0;
+    padding: 1.5rem 1.25rem 0;
     align-items: center;
   }
   .ex-figs p {
