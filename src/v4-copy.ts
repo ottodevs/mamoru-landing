@@ -12,8 +12,8 @@ export const HOME = "/v4/";
 export const RESOURCES = "/v4/resources";
 
 export const V4 = {
-  title: "Mamoru · Put your USDC to work",
-  description: "Automated savings in USDC. Deposit once; Mamoru keeps it working and the yield comes back in dollars.",
+  title: "Mamoru · Beyond holding",
+  description: "Your stablecoins deserve more than a place to sit. Pick a strategy and relax.",
   nav: [
     { href: `${HOME}#how`, label: "How it works" },
     { href: `${HOME}#stats`, label: "Stats" },
@@ -24,9 +24,9 @@ export const V4 = {
   menu: "Menu",
 
   hero: {
-    kicker: "Automated savings in USDC",
-    title: ["Your USDC,", "working on its own."],
-    lede: "The principal keeps working. The yield becomes stablecoins.",
+    kicker: "Your smart money account.",
+    title: "Beyond holding.",
+    lede: "Your stablecoins deserve more than a place to sit. Pick a strategy and relax.",
     trust: ["Non-custodial", "No token", "No lockup"],
     risk: "Returns are not guaranteed. Your balance can go down.",
     riskLink: { label: "Read the risks", href: "https://mamoru.lol/risks" },
@@ -35,7 +35,7 @@ export const V4 = {
   // The app's example account on beta (otto/mamoru#520), as it shows today.
   card: {
     tabs: ["Portfolio", "Positions", "History", "Stats"],
-    tag: "Example account",
+    tag: "Example account", // read aloud only: the line under the card says it on screen (Brais, 30 Dec)
     label: "Total value",
     value: "10,754.58",
     unit: "USDC",
@@ -44,7 +44,7 @@ export const V4 = {
     vs: "+224.58",
     since: "since opening, 31 days",
     axis: ["Day 1", "Day 11", "Day 21", "Day 31"],
-    foot: "Illustrative figures, not a forecast.",
+    foot: "Illustrative data. Past performance does not guarantee future results.",
     series: [
       10532.6, 10516.56, 10630.68, 10600.68, 10617.95, 10638.62, 10616.96, 10610.73, 10603.89, 10572.42, 10575.84,
       10583.88, 10544.73, 10608.11, 10471.05, 10497.24, 10522.34, 10637.93, 10651.44, 10660.6, 10771.23, 10768.12,
@@ -55,19 +55,29 @@ export const V4 = {
 
   how: {
     kicker: "How it works",
-    title: "How your USDC earns automatically",
+    title: "Capital in motion",
     label: "Illustrative preview",
     stepMs: 4800,
     steps: [
       { n: "01", title: "Deposit USDC", body: "Sign in with a passkey and send USDC on Base in seconds." },
       { n: "02", title: "Automated allocation", body: "Mamoru manages your capital for you." },
-      { n: "03", title: "Compounding yield", body: "Earned USDC keeps working automatically." },
+      { n: "03", title: "Markets change.\nMamoru adapts.", body: "Earned USDC keeps working automatically." },
     ],
     // Brais, 14 Dec: one account through the three scenes, 0 → 10,500.00 → 10,518.40 (a harvest, accelerated).
     // Each scene's time bar: what it is doing, in order (Brais, 14 Dec: if one scene has a time bar, all do).
     s1: { phases: ["Signing in", "Sending", "Credited"], signed: "Signed in with Passkey", deposit: "+ 10,500.00 USDC", network: "Base network", credited: "Credited", from: 0, to: 10500 },
-    s2: { phases: ["Day 1 · Spreading", "Day 15 · Rebalancing", "Day 30 · Balanced"], balance: 10500, live: "Engine active · Auto-managing", days: "Day", total: 30 },
-    s3: { phases: ["Collecting", "Added to balance", "Keeps working"], earned: "+ 18.40 USDC yield earned", from: 10500, to: 10518.4, withdraw: "Withdraw anytime" },
+    // The two strategies, in the app's words (30 Dec).
+    s2: {
+      phases: ["100% vault", "70 / 30"],
+      balance: 10500,
+      live: "Engine active · Auto-managing",
+      options: [
+        { name: "100% vault", line: "USDC earning interest." },
+        { name: "70 / 30", line: "70% USDC earning interest, 30% bitcoin." },
+      ],
+    },
+    // Moving between the vault and bitcoin by itself is not live: Brais's one pager calls it "Automatic (next)".
+    s3: { phases: ["Market moves", "Mamoru adapts", "Keeps working"], next: "Automatic · Next", market: "Market", earned: "+ 18.40 USDC yield earned", from: 10500, to: 10518.4, withdraw: "Withdraw anytime" },
     unit: "USDC",
     balance: "Balance",
     play: "Play",
@@ -77,17 +87,16 @@ export const V4 = {
   hood: {
     summary: "Under the hood",
     rows: [
-      { pct: "50%", name: "Stable", what: "USDC lent through Morpho and Aave vaults." },
-      { pct: "25%", name: "Balanced", what: "A USDC/cbBTC pool on Uniswap v3." },
-      { pct: "25%", name: "Growth", what: "A WETH/USDC pool on Uniswap v3." },
+      { name: "Stable", what: "USDC lent through Morpho and Aave vaults." },
+      { name: "cbBTC", what: "Exposure to bitcoin through cbBTC." },
     ],
-    note: "All on Base. Mamoru rebalances toward these shares; Balanced and Growth move with the prices of BTC and ETH.",
+    note: "All on Base. Bitcoin can rise or fall, and the vault can lose if borrowers do not repay.",
   },
 
   dollars: {
-    kicker: "Your yield, in dollars",
-    title: "Earned in USDC. Counted in USDC.",
-    body: "What your money earns is collected as USDC, added to your balance and keeps working. Withdraw it to any address when you want.",
+    kicker: "Beyond holding. See the data.",
+    title: "Don't just Mamoru. See it for yourself.",
+    body: "See what happens onchain. Track capital allocation, portfolio performance and Mamoru's activity through real data.",
     statsTitle: "Mamoru accounts, all together",
     // Fixed figures from the public GET /api/stats (app.mamoru.lol/stats), read 14 Dec 2026 13:46 UTC.
     asOf: "As of 14 Dec 2026",
@@ -106,24 +115,16 @@ export const V4 = {
     title: "Straight Answers",
     items: [
       {
-        q: "Can I withdraw at any time?",
-        a: "Yes, there is no lockup. You choose how much and where it goes, and confirm with your passkey. Network fees apply, and a pool position may be closed in part to pay you.",
-      },
-      {
-        q: "Where does the yield come from, and can I lose money?",
-        a: "From lending USDC and from the trading fees of two pools. Yes, you can lose money: half the plan sits in pools that hold ETH and BTC, so its value moves with their prices, and vaults, smart contracts and USDC carry their own risks.",
+        q: "Can I lose money?",
+        a: "Yes. Bitcoin can rise or fall, and the vault can lose if borrowers do not repay. Smart contracts and USDC carry their own risks.",
         link: { label: "Read the risks", href: "https://mamoru.lol/risks" },
-      },
-      {
-        q: "What does Mamoru cost?",
-        a: "Mamoru keeps 10% of the yield it collects for you, taken at your next withdrawal. Nothing on deposits. No yield, no fee.",
       },
     ],
     more: "All questions",
   },
 
   close: {
-    title: "Let your USDC work.",
+    title: "A new way to h0ld",
     body: "Open an account in a minute, or look around the example first.",
   },
 
@@ -158,6 +159,7 @@ export const V4 = {
         items: [
           { q: "Where does my money live?", a: "On Base. Half sits in USDC lending vaults on Morpho and Aave. The other half is in two Uniswap v3 pools, WETH/USDC and USDC/cbBTC. Every move is on-chain and appears in your history." },
           { q: "What are Stable, Balanced and Growth?", a: "Stable is USDC lent through Morpho and Aave vaults, 50% of the plan. Balanced is a USDC/cbBTC pool on Uniswap v3, 25%. Growth is a WETH/USDC pool on Uniswap v3, 25%. Mamoru rebalances toward these shares." },
+          { q: "Where does the yield come from?", a: "From lending USDC and from the trading fees of two pools." },
           { q: "What can I earn?", a: "It changes with the markets, and past results are not a promise. Stats shows how Mamoru accounts have done, with dates." },
           { q: "How much does Mamoru cost?", a: "Mamoru keeps 10% of the yield it collects for you: pool fees and the growth of your vault shares. It is taken as one USDC line in your next withdrawal, never from your deposit. No yield, no fee. Network fees for Mamoru's moves are paid from a small ETH reserve in your account." },
           { q: "Can I withdraw my funds at any time?", a: "Yes, there is no lockup. You choose how much, which token and where it goes, and confirm with your passkey. Mamoru takes USDC from the Stable vaults first and closes part of a pool position if it needs more. Swaps and network fees apply." },

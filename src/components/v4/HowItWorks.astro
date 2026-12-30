@@ -1,12 +1,21 @@
 ---
-// "How it works" (Brais, 14 Dec): a wide viewer with three simplified, animated app states, driven by the three steps
-// under it. Auto-advance ~4.8 s with a progress line on the active step's top edge; a click jumps there and pauses;
+// "How it works" (Brais, 14 and 30 Dec): one panel driven by the three steps under it. On the left, the account; on the
+// right, the grains (the drawing chosen for Mamoru Strategies): the money pours in, takes its strategy and follows the
+// market. Auto-advance ~4.8 s with a progress line on the active step's top edge; a click jumps there and pauses;
 // hovering a step pauses. "+ Under the hood" below, closed.
 import { V4 } from "../../v4-copy";
 
 const h = V4.how;
 const u = V4.hood;
 const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// The same drawing at the size of a letter, for the two options.
+const mini = (mix: boolean) =>
+  Array.from({ length: 90 }, (_, i) => {
+    const btc = mix && i >= 63;
+    const r = 2.05 * Math.sqrt(i + 0.5) + (btc ? 1.6 : 0);
+    const a = i * Math.PI * (3 - Math.sqrt(5));
+    return { x: (24 + Math.cos(a) * r).toFixed(1), y: (24 + Math.sin(a) * r).toFixed(1), btc };
+  });
 ---
 <section class="v4-sec" id="how" aria-labelledby="how-title">
   <p class="kicker">{h.kicker}</p>
@@ -16,59 +25,63 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     <div class="viewer">
       <div class="vbar">
         <p class="tag">{h.label}</p>
+        <p class="tag next" data-next hidden>{h.s3.next}</p>
         <button type="button" class="pp" data-toggle data-play={h.play} data-pause={h.pause}>{h.pause}</button>
       </div>
 
-      <!-- 01 Deposit USDC -->
-      <div class="scene" id="scene-0" role="tabpanel" aria-labelledby="step-0" data-scene="0">
-        <div class="left">
-          <p class="signed"><span class="ok" aria-hidden="true">✓</span>{h.s1.signed}</p>
-          <p class="lbl">{h.balance}</p>
-          <p class="num"><span data-count data-from={h.s1.from} data-to={h.s1.to} data-delay="1300">{fmt(h.s1.to)}</span><i>{h.unit}</i></p>
-        </div>
-        <div class="right">
-          <div class="dep">
-            <span class="coin" aria-hidden="true">$</span>
-            <span class="dep-t"><b>{h.s1.deposit}</b><small>{h.s1.network}</small></span>
-            <span class="badge">{h.s1.credited}</span>
+      <div class="stage">
+        <div class="scenes">
+          <!-- 01 Deposit USDC -->
+          <div class="scene" id="scene-0" role="tabpanel" aria-labelledby="step-0" data-scene="0" data-phases={JSON.stringify(h.s1.phases)}>
+            <p class="signed"><span class="ok" aria-hidden="true">✓</span>{h.s1.signed}</p>
+            <div>
+              <p class="lbl">{h.balance}</p>
+              <p class="num"><span data-count data-from={h.s1.from} data-to={h.s1.to} data-delay="900" data-ms="2100">{fmt(h.s1.to)}</span><i>{h.unit}</i></p>
+            </div>
+            <div class="dep">
+              <span class="coin" aria-hidden="true">$</span>
+              <span class="dep-t"><b>{h.s1.deposit}</b><small>{h.s1.network}</small></span>
+              <span class="badge">{h.s1.credited}</span>
+            </div>
+          </div>
+
+          <!-- 02 Automated allocation -->
+          <div class="scene" id="scene-1" role="tabpanel" aria-labelledby="step-1" data-scene="1" data-phases={JSON.stringify(h.s2.phases)} hidden>
+            <p class="live"><span class="dot" aria-hidden="true"></span>{h.s2.live}</p>
+            <div>
+              <p class="lbl">{h.balance}</p>
+              <p class="num">{fmt(h.s2.balance)}<i>{h.unit}</i></p>
+            </div>
+            <ul class="opts">
+              {h.s2.options.map((o, i) => (
+                <li class={`o${i}`}>
+                  <svg viewBox="0 0 48 48" aria-hidden="true">{mini(i === 1).map((d) => <circle cx={d.x} cy={d.y} r="1.35" class:list={{ btc: d.btc }} />)}</svg>
+                  <span><b>{o.name}</b><small>{o.line}</small></span>
+                  <i aria-hidden="true"></i>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <!-- 03 Markets change. Mamoru adapts. -->
+          <div class="scene" id="scene-2" role="tabpanel" aria-labelledby="step-2" data-scene="2" data-phases={JSON.stringify(h.s3.phases)} hidden>
+            <p class="toast"><span class="coin sm" aria-hidden="true">$</span>{h.s3.earned}</p>
+            <div>
+              <p class="lbl">{h.balance}</p>
+              <p class="num"><span data-count data-from={h.s3.from} data-to={h.s3.to} data-delay="1000">{fmt(h.s3.to)}</span><i>{h.unit}</i></p>
+            </div>
+            <div class="mkt" aria-hidden="true">
+              <span>{h.s3.market}</span>
+              <svg viewBox="0 0 100 30" preserveAspectRatio="none"><path data-market d="M0,6 L40,8 L52,24 L100,23" /></svg>
+            </div>
+            <span class="wd">{h.s3.withdraw}</span>
           </div>
         </div>
-        <div class="time" data-phases={JSON.stringify(h.s1.phases)}><span class="track"><i></i></span><span class="ph">{h.s1.phases[0]}</span></div>
+        <div class="art" aria-hidden="true"><canvas data-grains></canvas></div>
       </div>
 
-      <!-- 02 Automated allocation -->
-      <div class="scene" id="scene-1" role="tabpanel" aria-labelledby="step-1" data-scene="1" hidden>
-        <div class="left">
-          <p class="live"><span class="dot" aria-hidden="true"></span>{h.s2.live}</p>
-          <p class="lbl">{h.balance}</p>
-          <p class="num">{fmt(h.s2.balance)}<i>{h.unit}</i></p>
-        </div>
-        <div class="right">
-          <div class="bars" aria-hidden="true">
-            <span class="b b1"><i></i></span>
-            <span class="b b2"><i></i></span>
-            <span class="b b3"><i></i></span>
-          </div>
-        </div>
-        <div class="time" data-phases={JSON.stringify(h.s2.phases)}><span class="track"><i></i></span><span class="ph">{h.s2.phases[0]}</span></div>
-      </div>
-
-      <!-- 03 Compounding yield -->
-      <div class="scene" id="scene-2" role="tabpanel" aria-labelledby="step-2" data-scene="2" hidden>
-        <div class="left">
-          <p class="toast"><span class="coin sm" aria-hidden="true">$</span>{h.s3.earned}</p>
-          <p class="lbl">{h.balance}</p>
-          <p class="num"><span data-count data-from={h.s3.from} data-to={h.s3.to} data-delay="1300">{fmt(h.s3.to)}</span><i>{h.unit}</i></p>
-        </div>
-        <div class="right r3">
-          <svg class="spark" viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true">
-            <path class="base" d="M0,80 L40,77 L80,79 L120,74 L160,76 L200,72" />
-            <path class="up" d="M200,72 L250,58 L300,34" pathLength="1" />
-          </svg>
-          <span class="wd">{h.s3.withdraw}</span>
-        </div>
-        <div class="time" data-phases={JSON.stringify(h.s3.phases)}><span class="track"><i></i></span><span class="ph">{h.s3.phases[0]}</span></div>
-      </div>
+      <!-- The time bar every scene has: it fills over the scene and names what is happening. -->
+      <div class="time" data-time><span class="track"><i></i></span><span class="ph" data-ph>{h.s1.phases[0]}</span></div>
     </div>
 
     <ol class="steps" role="tablist" aria-label={h.kicker}>
@@ -92,7 +105,7 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
       <table>
         <tbody>
           {u.rows.map((r) => (
-            <tr><th scope="row">{r.pct}</th><td><strong>{r.name}</strong> {r.what}</td></tr>
+            <tr><td><strong>{r.name}</strong> {r.what}</td></tr>
           ))}
         </tbody>
       </table>
@@ -102,13 +115,23 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
 </section>
 
 <script>
+  import { Grains, SCENE_S, market, type Mode } from "./grains";
+
   const root = document.querySelector<HTMLElement>("[data-story]");
   if (root) {
     const tabs = [...root.querySelectorAll<HTMLButtonElement>("[data-step]")];
     const scenes = [...root.querySelectorAll<HTMLElement>("[data-scene]")];
+    const viewer = root.querySelector<HTMLElement>(".viewer")!;
     const toggle = root.querySelector<HTMLButtonElement>("[data-toggle]")!;
+    const time = root.querySelector<HTMLElement>("[data-time]")!;
+    const ph = root.querySelector<HTMLElement>("[data-ph]")!;
+    const next = root.querySelector<HTMLElement>("[data-next]")!;
+    const line = root.querySelector<SVGPathElement>("[data-market]")!;
     const STEP = parseInt(getComputedStyle(root).getPropertyValue("--step-ms")) || 4800;
+    const SCENE = SCENE_S * 1000; // every scene's animation and its time bar
+    const MODES: Mode[] = ["deposit", "allocate", "adapt"];
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const field = new Grains(root.querySelector<HTMLCanvasElement>("[data-grains]")!, reduced);
     let at = 0;
     let timer = 0;
     let started = 0;
@@ -118,21 +141,26 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     let visible = false;
     const raf: number[] = [];
     const phaseTimers: number[] = [];
-    const SCENE = 3800; // every scene's animation and its time bar
 
-    const fmt = (n: number, int: boolean) =>
-      int ? String(Math.round(n)) : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    // The market of scene 03: the line and the ring of grains follow the same price.
+    field.onframe = (t) => {
+      if (at !== 2 || reduced) return;
+      let d = "";
+      for (let i = 0; i <= 60; i++) d += `${i ? "L" : "M"}${((i / 60) * 100).toFixed(1)},${(26 - 20 * market(t - (1 - i / 60) * 4.5)).toFixed(2)}`;
+      line.setAttribute("d", d);
+    };
+
+    const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     // Count a figure from data-from to data-to, after data-delay, over data-ms (ease-out).
     const count = (el: HTMLElement) => {
-      const from = Number(el.dataset.from), to = Number(el.dataset.to), int = "int" in el.dataset;
+      const from = Number(el.dataset.from), to = Number(el.dataset.to);
       const delay = Number(el.dataset.delay ?? 0), ms = Number(el.dataset.ms ?? 1200);
-      if (reduced) return void (el.textContent = fmt(to, int));
-      el.textContent = fmt(from, int);
+      if (reduced) return void (el.textContent = fmt(to));
+      el.textContent = fmt(from);
       const t0 = performance.now() + delay;
       const step = (t: number) => {
         const k = Math.min(1, Math.max(0, (t - t0) / ms));
-        const e = "int" in el.dataset ? k : 1 - Math.pow(1 - k, 3);
-        el.textContent = fmt(from + (to - from) * e, int);
+        el.textContent = fmt(from + (to - from) * (1 - Math.pow(1 - k, 3)));
         if (k < 1) raf.push(requestAnimationFrame(step));
       };
       raf.push(requestAnimationFrame(step));
@@ -149,17 +177,19 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
         s.hidden = j !== i;
         s.classList.remove("on");
       });
-      void scenes[i].offsetWidth; // restart the scene's CSS animations
+      time.classList.remove("on");
+      void root.offsetWidth; // restart the scene's CSS animations
       scenes[i].classList.add("on");
+      time.classList.add("on");
+      next.hidden = i !== 2;
       scenes[i].querySelectorAll<HTMLElement>("[data-count]").forEach(count);
       phaseTimers.splice(0).forEach(clearTimeout);
-      const time = scenes[i].querySelector<HTMLElement>("[data-phases]");
-      if (time) {
-        const list: string[] = JSON.parse(time.dataset.phases!);
-        const ph = time.querySelector(".ph")!;
-        if (reduced) ph.textContent = list[list.length - 1];
-        else list.forEach((t, k) => phaseTimers.push(window.setTimeout(() => (ph.textContent = t), (k * SCENE) / list.length)));
-      }
+      const list: string[] = JSON.parse(scenes[i].dataset.phases!);
+      if (reduced) ph.textContent = list[list.length - 1];
+      else list.forEach((t, k) => phaseTimers.push(window.setTimeout(() => (ph.textContent = t), (k * SCENE) / list.length)));
+      field.play(MODES[i]);
+      // Picked by hand, a scene goes on for a while and then rests.
+      if (!playing) field.limit = 14;
       left = STEP;
       root.classList.remove("tick");
       void root.offsetWidth;
@@ -183,7 +213,8 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     const setPlaying = (p: boolean) => {
       playing = p;
       toggle.textContent = p ? toggle.dataset.pause! : toggle.dataset.play!;
-      if (p) schedule();
+      field.limit = p ? Infinity : SCENE_S; // paused: the scene ends what it was telling, and stops
+      if (p) schedule(), field.wake();
       else hold();
     };
 
@@ -191,6 +222,8 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
       t.addEventListener("click", () => {
         setPlaying(false);
         show(i);
+        // On a phone the panel can be above the screen when a step is tapped.
+        viewer.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
       });
       t.addEventListener("mouseenter", () => ((hovering = true), hold()));
       t.addEventListener("mouseleave", () => ((hovering = false), schedule()));
@@ -206,9 +239,10 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     new IntersectionObserver(([e]) => {
       const was = visible;
       visible = e.isIntersecting;
+      field.run(visible);
       if (visible && !was) show(at);
       else if (!visible) hold();
-    }, { threshold: 0.3 }).observe(root);
+    }, { threshold: 0.3 }).observe(viewer);
     setPlaying(playing);
   }
 </script>
@@ -218,9 +252,10 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     margin-top: 2.25rem;
   }
 
-  /* The viewer is the app panel itself: a top bar, the scene across its full width, a time bar at the bottom. */
+  /* The viewer is the app panel itself: a top bar, the account beside the grains, a time bar at the bottom. */
   .viewer {
     position: relative;
+    scroll-margin: 5.5rem 0 1rem;
     border: 1.5px solid var(--ink);
     border-top-width: 4px;
     background: var(--paper);
@@ -229,8 +264,8 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
   }
   .vbar {
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    gap: 0.6rem;
     padding: 0.75rem 1.5rem;
     border-bottom: 1px solid var(--wash);
   }
@@ -243,8 +278,15 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     background: #f1e4c4;
     border: 1px solid #d9c08a;
     padding: 0.4rem 0.55rem;
+    white-space: nowrap;
+  }
+  .tag.next {
+    color: var(--emerald);
+    background: rgba(47, 93, 80, 0.08);
+    border-color: #a9b8ae;
   }
   .pp {
+    margin-left: auto;
     font: 0.64rem/1 var(--font-mono);
     letter-spacing: 0.16em;
     text-transform: uppercase;
@@ -255,39 +297,51 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     cursor: pointer;
     color: var(--ink);
   }
-  .scene {
+  .stage {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: 1fr auto;
-    gap: 1.25rem 3rem;
-    height: 17rem;
-    padding: 1.75rem 1.5rem 1.1rem;
+    height: 27rem;
+  }
+  /* The three scenes share one cell: the panel never changes height. */
+  .scenes {
+    display: grid;
+    padding: 1.75rem 0 1.25rem 1.5rem;
+  }
+  .scene {
+    grid-area: 1 / 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1.6rem;
   }
   .scene[hidden] {
-    display: none;
+    display: flex;
+    visibility: hidden;
   }
   .scene.on {
     animation: fadein 0.45s ease-out both;
   }
-  .left {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.5rem;
+  .art {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
   }
-  .right {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
+  .art canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    forced-color-adjust: none;
   }
   .lbl {
-    margin: 0.5rem 0 0;
+    margin: 0;
     font: 700 0.66rem/1 var(--font-mono);
     letter-spacing: 0.18em;
     text-transform: uppercase;
   }
   .num {
-    margin: 0;
+    margin: 0.6rem 0 0;
     font-size: clamp(2.4rem, 5vw, 3.8rem);
     line-height: 1;
     letter-spacing: -0.01em;
@@ -316,12 +370,11 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     font-size: 0.75rem;
   }
 
-  /* The time bar every scene has: it fills over the scene and names what is happening. */
   .time {
-    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     gap: 1rem;
+    padding: 0 1.5rem 1.1rem;
     font: 0.68rem/1 var(--font-mono);
     letter-spacing: 0.14em;
     text-transform: uppercase;
@@ -342,7 +395,7 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     animation: grow 3.8s linear both;
   }
   .ph {
-    min-width: 13rem;
+    min-width: 9rem;
     text-align: right;
   }
 
@@ -403,13 +456,13 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     animation: rise 0.5s ease-out 0.1s both;
   }
   .on .dep {
-    animation: slidein 0.6s cubic-bezier(0.22, 1, 0.36, 1) 1.1s both;
+    animation: slidein 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.5s both;
   }
   .on .badge {
-    animation: pop 0.35s ease-out 2.6s both;
+    animation: pop 0.35s ease-out 3s both;
   }
 
-  /* 02 */
+  /* 02: the app's two options; the one the grains are drawing is the one marked. */
   .live {
     margin: 0;
     align-self: flex-start;
@@ -431,34 +484,79 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     background: var(--emerald);
     animation: blink 1.4s ease-in-out infinite;
   }
-  .bars {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.75rem;
-    align-items: end;
-    height: 100%;
-    max-height: 11rem;
-    border-bottom: 1px solid var(--ink);
+  .opts {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--wash);
   }
-  .b {
-    position: relative;
-    height: 100%;
+  .opts li {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.7rem 0;
+    border-bottom: 1px solid var(--wash);
+    opacity: 0.45;
   }
-  .b i {
-    display: block;
-    width: 100%;
-    border: 1px solid var(--ink);
-    border-bottom: 0;
-    height: var(--h);
+  .opts svg {
+    flex: none;
+    width: 2.5rem;
+    height: 2.5rem;
+    fill: var(--emerald);
   }
-  .b1 i { --h: 64%; background: #d5e0d9; }
-  .b2 i { --h: 32%; background: #e6dfcd; }
-  .b3 i { --h: 32%; background: #dde3de; }
-  .on .b1 i { animation: wob1 3.8s ease-in-out both; }
-  .on .b2 i { animation: wob2 3.8s ease-in-out both; }
-  .on .b3 i { animation: wob3 3.8s ease-in-out both; }
+  .opts .btc {
+    fill: var(--ink);
+  }
+  .opts span {
+    flex: 1;
+    display: grid;
+    gap: 0.25rem;
+  }
+  .opts b {
+    font-weight: 400;
+    font-size: 1.2rem;
+    line-height: 1.1;
+  }
+  .opts small {
+    font-size: 0.85rem;
+    line-height: 1.3;
+    color: #4a4740;
+  }
+  .opts i {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    border: 1px solid var(--stone);
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--emerald) 0 38%, transparent 42%) center / 0 0 no-repeat;
+  }
+  .opts .o1 {
+    opacity: 1;
+  }
+  .opts .o1 i {
+    border-color: var(--emerald);
+    background-size: 100% 100%;
+  }
+  .on .o0,
+  .on .o0 i {
+    animation: 0.3s ease-out 1.9s both;
+  }
+  .on .o0 {
+    animation-name: dim;
+  }
+  .on .o0 i {
+    animation-name: unmark;
+  }
+  .on .o1,
+  .on .o1 i {
+    animation: 0.3s ease-out 1.9s both;
+  }
+  .on .o1 {
+    animation-name: lit;
+  }
+  .on .o1 i {
+    animation-name: mark;
+  }
 
   /* 03 */
   .toast {
@@ -471,37 +569,36 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     color: var(--emerald);
     font: 0.78rem/1 var(--font-mono);
     padding: 0.4rem 0.75rem 0.4rem 0.4rem;
-    box-shadow: 0 10px 24px -14px rgba(15, 15, 14, 0.5);
   }
   .on .toast {
     animation: drop 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.4s both;
   }
-  .r3 {
+  .mkt {
+    display: flex;
+    align-items: center;
     gap: 1rem;
-    align-items: flex-end;
+    padding: 0.7rem 0;
+    border-top: 1px solid var(--wash);
+    border-bottom: 1px solid var(--wash);
+    font: 0.68rem/1 var(--font-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #5d5a52;
   }
-  .spark {
-    width: 100%;
-    height: 7rem;
+  .mkt svg {
+    flex: 1;
+    min-width: 0;
+    height: 2.6rem;
     overflow: visible;
   }
-  .spark path {
+  .mkt path {
     fill: none;
-    stroke: var(--emerald);
-    stroke-width: 2;
+    stroke: var(--ink);
+    stroke-width: 1.75;
     vector-effect: non-scaling-stroke;
   }
-  .spark .base {
-    opacity: 0.55;
-  }
-  .spark .up {
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: 0;
-  }
-  .on .spark .up {
-    animation: draw 1.2s ease-out 1.3s both;
-  }
   .wd {
+    align-self: flex-start;
     display: inline-flex;
     align-items: center;
     height: 2.5rem;
@@ -512,9 +609,6 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     font: 0.72rem/1 var(--font-mono);
     letter-spacing: 0.16em;
     text-transform: uppercase;
-  }
-  .on .wd {
-    animation: rise 0.5s ease-out 2.6s both;
   }
 
   /* Steps: three separate cards with air between them. Each has a top bar (the clickable cue); the active one's
@@ -533,7 +627,7 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     position: relative;
     display: grid;
     grid-template-columns: 1fr auto;
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto 1fr;
     column-gap: 1rem;
     width: 100%;
     height: 100%;
@@ -591,6 +685,7 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     margin-top: 0.55rem;
     font-size: 1.25rem;
     line-height: 1.25;
+    white-space: pre-line;
   }
   .steps .d {
     grid-column: 1;
@@ -667,13 +762,6 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
     border-collapse: collapse;
     width: 100%;
   }
-  .hood th {
-    font: 0.85rem var(--font-mono);
-    color: var(--emerald);
-    text-align: left;
-    width: 3.2rem;
-    padding: 0.45rem 0;
-  }
   .hood td {
     padding: 0.45rem 0;
     border-bottom: 1px solid var(--wash);
@@ -692,41 +780,57 @@ const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2,
   @keyframes blink { 50% { opacity: 0.25; } }
   @keyframes fill { from { width: 0; } to { width: 100%; } }
   @keyframes grow { from { width: 0; } to { width: 100%; } }
-  @keyframes draw { from { stroke-dashoffset: 1.01; } to { stroke-dashoffset: 0; } }
-  /* The money arrives all in one place, then the engine spreads it and keeps it near its shares as days pass. */
-  @keyframes wob1 { 0% { height: 92%; } 30% { height: 62%; } 55% { height: 66%; } 80% { height: 61%; } 100% { height: 64%; } }
-  @keyframes wob2 { 0% { height: 4%; } 30% { height: 34%; } 55% { height: 28%; } 80% { height: 34%; } 100% { height: 32%; } }
-  @keyframes wob3 { 0% { height: 4%; } 30% { height: 30%; } 55% { height: 36%; } 80% { height: 31%; } 100% { height: 32%; } }
+  @keyframes dim { from { opacity: 1; } to { opacity: 0.45; } }
+  @keyframes lit { from { opacity: 0.45; } to { opacity: 1; } }
+  @keyframes unmark { from { border-color: var(--emerald); background-size: 100% 100%; } to { border-color: var(--stone); background-size: 0 0; } }
+  @keyframes mark { from { border-color: var(--stone); background-size: 0 0; } to { border-color: var(--emerald); background-size: 100% 100%; } }
 
   @media (max-width: 52rem) {
-    .scene {
+    .vbar {
+      padding: 0.75rem 1.1rem;
+    }
+    .stage {
       grid-template-columns: 1fr;
-      grid-template-rows: auto 1fr auto;
-      gap: 1rem;
-      height: 21rem;
-      padding: 1.1rem 1.1rem 1rem;
+      grid-template-rows: 17rem auto;
+      height: auto;
     }
-    .bars {
-      max-height: 7rem;
+    .art {
+      grid-row: 1;
     }
-    .spark {
-      height: 4.5rem;
+    .scenes {
+      padding: 0.25rem 1.1rem 1.25rem;
     }
-    .r3 {
-      align-items: flex-start;
+    .scene {
+      justify-content: space-between;
+      gap: 1.1rem;
     }
-    .dep {
-      flex-wrap: wrap;
-    }
-    .badge {
-      margin-left: 3.5rem;
-    }
-    .ph {
-      min-width: 0;
+    .time {
+      padding: 0 1.1rem 1rem;
     }
     .steps {
       grid-template-columns: 1fr;
       gap: 0.75rem;
+    }
+  }
+  @media (max-width: 26rem) {
+    .tag {
+      font-size: 0.56rem;
+      letter-spacing: 0.08em;
+    }
+    .dep {
+      padding: 0.9rem;
+      gap: 0.7rem;
+    }
+    .dep-t b {
+      font-size: 1.15rem;
+    }
+  }
+  @media (max-width: 23rem) {
+    .badge {
+      display: none;
+    }
+    .live {
+      letter-spacing: 0.02em;
     }
   }
   @media (prefers-reduced-motion: reduce) {
