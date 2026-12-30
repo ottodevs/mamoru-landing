@@ -10,6 +10,8 @@ interface Props {
 }
 const { title = V4.title, current } = Astro.props;
 const f = V4.footer;
+// On the landing itself the section links are bare hashes: they scroll, and the preview's pin frame keeps them in place.
+const nav = V4.nav.map((n) => ({ ...n, href: current ? n.href : n.href.replace(`${HOME}#`, "#") }));
 ---
 <Base title={title} description={V4.description} themeColor="#F4F0E6">
   <div class="v4">
@@ -20,7 +22,7 @@ const f = V4.footer;
           <span>Mamoru</span>
         </a>
         <nav class="v4-nav" aria-label="Main">
-          {V4.nav.map((n) => (
+          {nav.map((n) => (
             <a href={n.href} aria-current={current === n.label ? "page" : undefined}>{n.label}</a>
           ))}
         </nav>
@@ -34,7 +36,7 @@ const f = V4.footer;
         </div>
       </div>
       <nav class="v4-drawer" id="v4-drawer" aria-label="Main" hidden data-drawer>
-        {V4.nav.map((n) => <a href={n.href}>{n.label}</a>)}
+        {nav.map((n) => <a href={n.href}>{n.label}</a>)}
         <a class="v4-btn ghost" href={DEMO_HREF}>{V4.demo}</a>
       </nav>
     </header>
