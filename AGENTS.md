@@ -29,6 +29,7 @@ Pushing has side effects, which is why only the coordinator does it:
 - `main` → production, automatically: lady's `mamoru-github-deploy.timer` deploys the tip with a health check and automatic rollback.
 - `staging` → the `mamoru-lol-staging` Worker, shown at the gated `/ops/preview`. Visual or copy changes to the public pages go to `staging` first and are looked at there before `main`.
 - D1 `mamoru` belongs to `ottodevs/mamoru` (`migrations/d1/`): this Worker reads `accounts`, `users`, `account_activity` and writes only `metrics_daily`, `metrics_daily_v2` (otto/mamoru#130, keyed by day/chain/env), `metrics_daily_chain` (otto/mamoru#130, the chain-level relayer/ETH-price sibling, keyed by day/chain only — never per env, so it is never double counted by summing across env) `exp_events` and `account_cap_overrides` (otto/mamoru#26, insert-only, from /ops/accounts/cap).
+- D1 `mamoru-visits` belongs to this repo (`migrations/visits/`): daily totals of the public pages, no row per visit (noema/sys#121). Nothing else goes in it, and the counter never touches `mamoru`.
 - Experiments change by code: status and winner are edited in `src/experiments.ts` and shipped by a release.
 
 Each release is announced in Mattermost `#mamoru` by `@mamorusan`.
@@ -37,5 +38,5 @@ Each release is announced in Mattermost `#mamoru` by `@mamorusan`.
 
 - The `/ops` gate is never weakened: every route returns data only with a valid allowlisted session, fragment requests included.
 - No secrets, emails or RPC URLs in the repo, in rendered pages or in logs.
-- With no experiment running, the public pages answer exactly as the static build: no cookie, no injected script. The visit counter (`src/beacon.ts`) is part of the static build, runs only on public pages of `mamoru.lol`, and `/privacy` describes it: change one, change the other.
+- With no experiment running, the public pages answer exactly as the static build: no cookie, no injected script. The visit counters (`src/beacon.ts`, `src/visits.ts`) are part of the static build, run only on public pages of `mamoru.lol`, and `/privacy` describes them: change one, change the other.
 - Design language: washi paper, ink, serif figures, hairline rules. No cards with shadows, colored accent borders or emoji.

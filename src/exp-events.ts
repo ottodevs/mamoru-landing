@@ -49,7 +49,7 @@ export async function expNonce(secret: string | undefined, visitorId: string, da
 }
 
 /** Origin must equal this site, or Sec-Fetch-Site must say so. Both headers absent is refused, not waved through. */
-function sameOrigin(request: Request): boolean {
+export function sameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (origin) {
     try {

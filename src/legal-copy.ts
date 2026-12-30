@@ -110,7 +110,7 @@ export const TERMS: LegalDoc = {
 export const PRIVACY: LegalDoc = {
   path: "/privacy",
   title: "Privacy",
-  updated: "29 December 2026",
+  updated: "30 December 2026",
   summary:
     "We are cypherpunks first. Mamoru is an open-source project run by its contributors, not a company, and we keep as little about you as we can. No ads. We will never sell your data. This page lists what we keep and why.",
   sections: [
@@ -135,7 +135,8 @@ export const PRIVACY: LegalDoc = {
       heading: "Visits",
       body: [
         "We count visits to mamoru.lol and the app for one reason: to see what works and make Mamoru better.",
-        "Cloudflare Web Analytics does the counting: the page, the site you came from, your country, your type of device and browser, and how fast the page loaded. It sets no cookie and stores nothing on your device. Cloudflare discards your IP address and gives us totals, not people.",
+        "On mamoru.lol we are testing our own counter. It only adds to daily totals: pages opened, and visits by the site you came from, by country, and by phone, tablet or computer. It keeps no record of each visit, sets no cookie and gives you no ID. Cloudflare works out the country from your IP address; our counter never reads or stores the address. If your browser sends Do Not Track or Global Privacy Control, it does not count you.",
+        "Cloudflare Web Analytics also counts visits, here and in the app: the page, the site you came from, your country, your type of device and browser, and how fast the page loaded. It sets no cookie and stores nothing on your device. Cloudflare discards your IP address and gives us totals, not people.",
         "On our side, only the contributors see those totals. We never sell them or use them to follow you.",
       ],
     },
