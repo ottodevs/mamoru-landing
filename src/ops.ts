@@ -890,8 +890,12 @@ export interface MailsInput {
 }
 
 function roomLine(room: SignupRoom): string {
-  if (room.state === "open") return `Sign-ups are open: the relayer can pay for about ${room.room} more.`;
-  if (room.state === "short") return "The relayer is short: it cannot pay for new accounts. Send it ETH and the emails go out within the hour.";
+  if (room.state === "open") {
+    return room.room > 0
+      ? `The relayer can pay for about ${room.room} more accounts, so that many people are written to in a day.`
+      : "The relayer can pay for the last accounts it keeps back, so nobody else is invited until it gets ETH.";
+  }
+  if (room.state === "short") return "The relayer is short: it cannot pay for new accounts. Send it ETH to open them.";
   if (room.state === "closed") return "Sign-ups are closed by hand. No email goes out until they open.";
   return "The relayer's balance was not read, so no email goes out for now.";
 }
@@ -923,7 +927,7 @@ function signupsBlock(s: NonNullable<MailsInput["signups"]>, csrf: string): stri
     : `<p class="empty">Nobody is waiting.</p>`;
   const more = s.truncated ? ` These are the first ${s.entries.length}; there are more.` : "";
   return `<h2>Waiting for sign-ups</h2>
-    <p class="lede soft">${esc(roomLine(s.room))} ${s.notices ? "Each person gets one email when they open, and then leaves this list." : "The email has no template in Loops yet, so nobody is written to."}${more}</p>
+    <p class="lede soft">${esc(roomLine(s.room))} ${s.notices ? "Each person gets one email within the hour that they open, and then leaves this list." : "The email has no template in Loops yet, so nobody is written to."}${more}</p>
     ${table}`;
 }
 

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { D1Db } from "../src/d1-infra";
 import type { WaitlistKv } from "../src/list";
 import { mailsSection } from "../src/ops";
-import { joinSignups, NOTICE_BATCH, noticeSignups, SIGNUPS_OPEN_LINES, type SignupRoom, signupRoom } from "../src/signups-list";
+import { joinSignups, NOTICE_BATCH, NOTICE_TRIES, noticeKey, noticeSignups, SIGNUPS_OPEN_LINES, type SignupRoom, signupRoom } from "../src/signups-list";
 import worker, { type Env } from "../src/worker";
 
 // otto/mamoru#667: the app's visitors who wait for sign-ups to open.
@@ -123,8 +123,11 @@ describe("the app's form", () => {
 describe("room for new accounts", () => {
   test("two are kept back, and the rest are places", async () => {
     const db = fakeDb();
-    relayer(db, (WEI * 2n).toString());
+    relayer(db, (WEI * 2n - 1n).toString());
     expect(await signupRoom(db, NOW)).toEqual({ state: "short" });
+    // Open in the app at this figure, and nobody else to invite.
+    relayer(db, (WEI * 2n).toString());
+    expect(await signupRoom(db, NOW)).toEqual({ state: "open", room: 0 });
     relayer(db, (WEI * 8n + 5n).toString());
     expect(await signupRoom(db, NOW)).toEqual({ state: "open", room: 6 });
   });
@@ -179,6 +182,64 @@ describe("the notice", () => {
     expect(new Set(to).size).toBe(5);
   });
 
+  test("the places are for a day: the same balance an hour later invites nobody else", async () => {
+    const kv = fakeKv();
+    await join(kv, 9);
+    let n = 0;
+    const send = async () => (n++, "sent" as const);
+    const at = (h: number) => new Date(NOW.getTime() + h * 3600_000);
+    await noticeSignups(kv, open(3), send, NOW);
+    for (const h of [1, 2, 23]) await noticeSignups(kv, open(3), send, at(h));
+    expect(n).toBe(3);
+    // A top-up makes room for more at once, less the ones already invited.
+    await noticeSignups(kv, open(5), send, at(23.5));
+    expect(n).toBe(5);
+    await noticeSignups(kv, open(3), send, at(24.1));
+    expect(n).toBe(6);
+  });
+
+  test("an address posted again after its email waits a week for another", async () => {
+    const kv = fakeKv();
+    let n = 0;
+    const send = async () => (n++, "sent" as const);
+    await joinSignups(kv, "a@example.com", NOW);
+    await noticeSignups(kv, open(9), send, NOW);
+    for (let h = 1; h < 30; h++) {
+      const at = new Date(NOW.getTime() + h * 3600_000);
+      await joinSignups(kv, "a@example.com", at);
+      await noticeSignups(kv, open(9), send, at);
+    }
+    expect(n).toBe(1);
+    expect(keys(kv, "s:")).toHaveLength(1);
+    const [mark] = keys(kv, "sn:");
+    expect(`${mark}${kv.store.get(mark!)}`).not.toContain("example");
+    kv.store.delete(mark!); // its week ends
+    await noticeSignups(kv, open(9), send, new Date(NOW.getTime() + 200 * 3600_000));
+    expect(n).toBe(2);
+  });
+
+  test("a delete that fails after the email does not write twice", async () => {
+    const kv = fakeKv();
+    let n = 0;
+    const send = async () => (n++, "sent" as const);
+    await joinSignups(kv, "a@example.com", NOW);
+    const real = kv.delete;
+    kv.delete = async () => {
+      throw new Error("kv");
+    };
+    await noticeSignups(kv, open(9), send, NOW).catch(() => undefined);
+    kv.delete = real;
+    await noticeSignups(kv, open(9), send, new Date(NOW.getTime() + 3600_000));
+    expect(n).toBe(1);
+    expect(keys(kv, "s:")).toHaveLength(0);
+  });
+
+  test("the key is short for the longest address, and does not carry it", async () => {
+    const key = await noticeKey(`${"a".repeat(60)}@${"b".repeat(180)}.com`, NOW.toISOString());
+    expect(key.length).toBeLessThanOrEqual(100);
+    expect(key).not.toContain("aaaa");
+  });
+
   test("nobody while short, closed or unknown", async () => {
     const kv = fakeKv();
     await join(kv, 2);
@@ -199,6 +260,10 @@ describe("the notice", () => {
     await noticeSignups(kv, open(9), send, new Date(NOW.getTime() + 25 * 3600_000));
     expect(tries).toBe(2);
     expect(keys(kv, "s:")).toHaveLength(1);
+    await noticeSignups(kv, open(9), send, new Date(NOW.getTime() + 50 * 3600_000));
+    await noticeSignups(kv, open(9), send, new Date(NOW.getTime() + 80 * 3600_000));
+    expect(tries).toBe(NOTICE_TRIES);
+    expect(keys(kv, "s:")).toHaveLength(0);
   });
 
   test("one run stops at its batch", async () => {
@@ -221,7 +286,7 @@ describe("the notice", () => {
     await run(env);
     expect(sent).toEqual([]);
     await run({ ...env, LOOPS_SIGNUPS_ID: "open" });
-    expect(sent).toEqual([{ email: "a@example.com", transactionalId: "open", key: `mamoru-signups:a@example.com:${NOW.toISOString()}` }]);
+    expect(sent).toEqual([{ email: "a@example.com", transactionalId: "open", key: await noticeKey("a@example.com", NOW.toISOString()) }]);
     expect(keys(kv, "s:")).toHaveLength(0);
   });
 
