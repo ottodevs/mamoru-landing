@@ -61,7 +61,7 @@ describe("robots and sitemap", () => {
 
   test("the sitemap lists the public pages by the address that answers, not /ops or /deck", () => {
     const urls = [...read("public/sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]!);
-    expect(urls).toEqual(["https://mamoru.lol/", "https://mamoru.lol/terms/", "https://mamoru.lol/privacy/", "https://mamoru.lol/risks/"]);
+    expect(urls).toEqual(["https://mamoru.lol/", "https://mamoru.lol/updates/", "https://mamoru.lol/terms/", "https://mamoru.lol/privacy/", "https://mamoru.lol/risks/"]);
     for (const u of urls.slice(1)) expect(existsSync(join(root, `src/pages${new URL(u).pathname.replace(/\/$/, "")}.astro`))).toBe(true);
   });
 });
