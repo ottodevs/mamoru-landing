@@ -12,8 +12,8 @@ export const SIGNUP_PREFIX = "s:";
 /** `sn:<hash>` → when the entry that was written to had joined. No address. */
 const NOTICED_PREFIX = "sn:";
 const NOTICED_TTL_S = 7 * 24 * 3600;
-/** How many were written to in the last day, by run: `[{ at, n }]`. */
-const RECENT_KEY = "signups:recent";
+/** `sr:<when>:<hash>`: one key per email of the last day. A shared counter would lose some: KV takes one write a second per key. */
+const RECENT_PREFIX = "sr:";
 
 /** The app's hosts: the only other origins that may post an address here. */
 const APP_ORIGINS: readonly string[] = ["https://app.mamoru.lol", "https://beta.mamoru.lol"];
@@ -87,16 +87,12 @@ export const NOTICE_TRIES = 3;
 
 export type Send = (email: string, joinedAt: string) => Promise<"sent" | "failed" | "unlinked">;
 
-type Run = { at: string; n: number };
-
-/** The runs of the last day. Who was invited may not have come yet, so the relayer's balance does not show them. */
-async function recentRuns(kv: WaitlistKv, now: Date): Promise<Run[]> {
-  try {
-    const runs = JSON.parse((await kv.get(RECENT_KEY)) ?? "[]") as Run[];
-    return runs.filter((r) => now.getTime() - Date.parse(r.at) < DAY_MS && Number.isInteger(r.n));
-  } catch {
-    return [];
-  }
+/** Emails of the last day. Who was invited may not have come yet, so the relayer's balance does not show them. */
+async function recentCount(kv: WaitlistKv, now: Date): Promise<number> {
+  // 24 runs of NOTICE_BATCH are 600 keys: one page.
+  const { keys } = await kv.list({ prefix: RECENT_PREFIX, limit: 1000 });
+  const from = `${RECENT_PREFIX}${new Date(now.getTime() - DAY_MS).toISOString()}`;
+  return keys.filter((k) => k.name > from).length;
 }
 
 /** The idempotency key of one person's email: under Loops' 100 characters whatever the address, and without it. */
@@ -109,8 +105,7 @@ export const noticeKey = async (email: string, joinedAt: string) => `mamoru-sign
 export async function noticeSignups(kv: WaitlistKv, room: SignupRoom, send: Send, now = new Date()): Promise<{ sent: number; failed: number }> {
   const out = { sent: 0, failed: 0 };
   if (room.state !== "open") return out;
-  const runs = await recentRuns(kv, now);
-  let left = Math.min(NOTICE_BATCH, room.room - runs.reduce((n, r) => n + r.n, 0));
+  let left = Math.min(NOTICE_BATCH, room.room - (await recentCount(kv, now)));
   if (left <= 0) return out;
   const { entries } = await listEntries(kv, 500, SIGNUP_PREFIX);
   for (const entry of entries.reverse()) {
@@ -129,8 +124,7 @@ export async function noticeSignups(kv: WaitlistKv, room: SignupRoom, send: Send
     if (result === "sent") {
       out.sent += 1;
       await kv.put(mark, entry.at, { expirationTtl: NOTICED_TTL_S });
-      // Written at each email, not at the end: a run that dies halfway has still counted the ones it wrote to.
-      await kv.put(RECENT_KEY, JSON.stringify([...runs, { at: now.toISOString(), n: out.sent }]), { expirationTtl: 2 * 24 * 3600 });
+      await kv.put(`${RECENT_PREFIX}${now.toISOString()}:${await emailKey(entry.email, "")}`, "1", { expirationTtl: DAY_MS / 1000 });
       await deleteEntry(kv, entry.email, SIGNUP_PREFIX);
       continue;
     }

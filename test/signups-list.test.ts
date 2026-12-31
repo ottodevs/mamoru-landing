@@ -191,11 +191,27 @@ describe("the notice", () => {
     await noticeSignups(kv, open(3), send, NOW);
     for (const h of [1, 2, 23]) await noticeSignups(kv, open(3), send, at(h));
     expect(n).toBe(3);
+    expect(keys(kv, "sr:").join()).not.toContain("example");
     // A top-up makes room for more at once, less the ones already invited.
     await noticeSignups(kv, open(5), send, at(23.5));
     expect(n).toBe(5);
     await noticeSignups(kv, open(3), send, at(24.1));
     expect(n).toBe(6);
+  });
+
+  test("one run never writes the same key twice: KV refuses a second write within a second", async () => {
+    const kv = fakeKv();
+    await join(kv, 12);
+    const written = new Set<string>();
+    const put = kv.put;
+    kv.put = async (key, value, opts) => {
+      if (written.has(key)) throw new Error("KV PUT failed: 429 Too Many Requests");
+      written.add(key);
+      return put(key, value, opts);
+    };
+    expect(await noticeSignups(kv, open(10), async () => "sent", NOW)).toEqual({ sent: 10, failed: 0 });
+    written.clear();
+    expect((await noticeSignups(kv, open(10), async () => "sent", new Date(NOW.getTime() + 3600_000))).sent).toBe(0);
   });
 
   test("an address posted again after its email waits a week for another", async () => {
