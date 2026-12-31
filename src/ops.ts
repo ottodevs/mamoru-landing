@@ -2,6 +2,7 @@ import type { AccountFilter } from "./account-filter";
 import { CHAIN_ID } from "./chain-addresses";
 import { b64url, b64urlDecode } from "./google";
 import type { Entry } from "./list";
+import type { SignupRoom } from "./signups-list";
 import { consoleClientScript, themeHeadScript } from "./console-client";
 import { CONSOLE_STYLE } from "./console-style";
 import { motionHeadScript, opsClientScript } from "./ops-client";
@@ -884,6 +885,46 @@ export interface MailsInput {
   mailReady: boolean;
   /** False when the WAITLIST binding is missing: the section says so instead of listing. */
   connected?: boolean;
+  /** otto/mamoru#667: who waits for sign-ups to open. */
+  signups?: { entries: Entry[]; truncated: boolean; room: SignupRoom; notices: boolean };
+}
+
+function roomLine(room: SignupRoom): string {
+  if (room.state === "open") return `Sign-ups are open: the relayer can pay for about ${room.room} more.`;
+  if (room.state === "short") return "The relayer is short: it cannot pay for new accounts. Send it ETH and the emails go out within the hour.";
+  if (room.state === "closed") return "Sign-ups are closed by hand. No email goes out until they open.";
+  return "The relayer's balance was not read, so no email goes out for now.";
+}
+
+/** The people who left an address on the app while no account could be opened. Nothing to press: the hourly run writes to them. */
+function signupsBlock(s: NonNullable<MailsInput["signups"]>, csrf: string): string {
+  const rows = s.entries
+    .map(
+      (entry) => `<tr>
+        <td class="mail"><span class="mask">${esc(maskEmail(entry.email))}</span><span class="full">${esc(entry.email)}</span></td>
+        <td class="wide-only">${esc(when(entry.at))}</td>
+        <td class="note-${entry.note}">${NOTE_LABEL[entry.note]}</td>
+        <td class="act">
+          <form method="post" action="/ops/remove" data-ops-form>
+            ${csrfField(csrf)}
+            <input type="hidden" name="list" value="signups" />
+            <input type="hidden" name="email" value="${esc(entry.email)}" />
+            <button class="link" type="submit" aria-label="Remove ${esc(maskEmail(entry.email))}">Remove</button>
+          </form>
+        </td>
+      </tr>`,
+    )
+    .join("");
+  const table = s.entries.length
+    ? `<table class="mails">
+        <thead><tr><th>Address</th><th class="wide-only">Added</th><th>Email</th><th class="act"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`
+    : `<p class="empty">Nobody is waiting.</p>`;
+  const more = s.truncated ? ` These are the first ${s.entries.length}; there are more.` : "";
+  return `<h2>Waiting for sign-ups</h2>
+    <p class="lede soft">${esc(roomLine(s.room))} ${s.notices ? "Each person gets one email when they open, and then leaves this list." : "The email has no template in Loops yet, so nobody is written to."}${more}</p>
+    ${table}`;
 }
 
 /** The list, as a ledger: counts on one ruled line, then one row per address. */
@@ -945,7 +986,8 @@ export function mailsSection(opts: MailsInput): SectionView {
     ${figures}
     <p class="lede">These emails stay here. We hold them the way we hold funds: they do not leave this house, and we send nothing else.</p>
     <p class="lede soft">${esc(mail)}</p>
-    ${list}`,
+    ${list}
+    ${opts.signups ? signupsBlock(opts.signups, opts.csrf) : ""}`,
   };
 }
 
