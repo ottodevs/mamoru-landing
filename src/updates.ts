@@ -61,7 +61,7 @@ export function updateDate(iso: string): string {
 /** A line cut at its addresses, so the page can link them. */
 export function linked(line: string): { text: string; href?: string }[] {
   return line
-    .split(/(https:\/\/[^\s]*[^\s.,)])/)
+    .split(/(https:\/\/[^\s]*[^\s.,;:!?)\]"'])/)
     .filter(Boolean)
     .map((part) => (part.startsWith("https://") ? { text: part.replace("https://", ""), href: part } : { text: part }));
 }
