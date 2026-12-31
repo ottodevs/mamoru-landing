@@ -89,10 +89,16 @@ export type Send = (email: string, joinedAt: string) => Promise<"sent" | "failed
 
 /** Emails of the last day. Who was invited may not have come yet, so the relayer's balance does not show them. */
 async function recentCount(kv: WaitlistKv, now: Date): Promise<number> {
-  // 24 runs of NOTICE_BATCH are 600 keys: one page.
-  const { keys } = await kv.list({ prefix: RECENT_PREFIX, limit: 1000 });
   const from = `${RECENT_PREFIX}${new Date(now.getTime() - DAY_MS).toISOString()}`;
-  return keys.filter((k) => k.name > from).length;
+  let count = 0;
+  let cursor: string | undefined;
+  do {
+    // 24 runs of NOTICE_BATCH are 600 keys, but KV can answer a short page while expired ones are being cleared.
+    const page = await kv.list({ prefix: RECENT_PREFIX, cursor, limit: 1000 });
+    count += page.keys.filter((k) => k.name > from).length;
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return count;
 }
 
 /** The idempotency key of one person's email: under Loops' 100 characters whatever the address, and without it. */
