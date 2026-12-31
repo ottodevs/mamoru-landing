@@ -1,0 +1,63 @@
+---
+// Mockup of the app's Stats page for a mixed portfolio (Brais, 31 Dec), to review and pin in the v4 preview.
+// The page itself lives in the app (app.mamoru.lol/stats); the figures here are examples.
+import Shell from "../../components/v4/Shell.astro";
+import "../../styles/v4-stats.css";
+import { STATS_COPY as C } from "../../v4-stats-copy";
+import { SPLITS, TABS } from "../../components/v4/stats-data";
+import { accounts, dailyKey, hero, label, performance, split } from "../../components/v4/stats-view";
+
+const charts = [
+  { id: "value", title: C.value, tip: C.valueChartTip },
+  { id: "daily", title: C.daily, tip: C.dailyTip },
+];
+---
+<Shell title="Mamoru · Stats" current="Stats">
+  <div class="st" data-stats>
+    <h1>{C.title}</h1>
+    <p class="st-sub">{C.sub}</p>
+    <p class="st-updated">{C.updated} · <span>{C.example}</span></p>
+
+    <div class="st-tabs" role="tablist" aria-label={C.tabsLabel}>
+      {TABS.map((t, i) => (
+        <button type="button" role="tab" id={`st-tab-${t}`} data-v={t} aria-controls="st-panel" aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>{C.tabs[t]}</button>
+      ))}
+    </div>
+
+    <div role="tabpanel" id="st-panel" aria-labelledby="st-tab-global">
+      <section class="st-hero" data-hero set:html={hero("global")} />
+
+      <section class="st-split">
+        <div class="st-tg" role="group" aria-label={C.splitLabel} data-group="split">
+          {SPLITS.map((s, i) => <button type="button" data-v={s} aria-pressed={i === 0 ? "true" : "false"}>{C.splits[s]}</button>)}
+        </div>
+        <div role="group" data-split set:html={split("global", "asset")} />
+      </section>
+
+      <section class="st-figs" data-performance set:html={performance("global")} />
+
+      <section class="st-two">
+        {charts.map((c) => (
+          <div class="st-block">
+            <header data-about={c.id}>
+              <h2 set:html={label(c.title, c.tip)} />
+              <div class="st-seg" role="group" aria-label={`${c.title}: ${C.period}`} data-group={c.id}>
+                {C.ranges.map((r) => <button type="button" data-v={r.v} aria-pressed={r.v === 30 ? "true" : "false"}>{r.label}</button>)}
+              </div>
+            </header>
+            <div class="st-chart" data-chart={c.id}></div>
+            {c.id === "daily" && <p class="st-key" data-daily-key set:html={dailyKey("global")} />}
+          </div>
+        ))}
+      </section>
+
+      <section class="st-figs" data-accounts set:html={accounts("global")} />
+      <p class="st-src"><i></i>{C.source}</p>
+    </div>
+    <div class="st-pop" role="status" data-note hidden></div>
+  </div>
+</Shell>
+
+<script>
+  import "../../components/v4/stats-client";
+</script>
