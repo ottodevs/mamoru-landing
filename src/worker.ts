@@ -8,6 +8,7 @@
  *   OPS_SESSION_SECRET    secret. Signs the /ops session and OAuth state cookies.
  *   LOOPS_API_KEY         secret. Loops Free API — welcome note send.
  *   LOOPS_TRANSACTIONAL_ID vars. Published Loops transactional template id.
+ *   LOOPS_SIGNUPS_ID      vars, optional. The "sign-ups are open" template (src/signups-list.ts). Unset: nobody is written to.
  *   MAMORU_DB             D1. Read-only for accounts, users and account_activity;
  *                         written in metrics_daily (one row per UTC day) and
  *                         in exp_events (see src/exp-store.ts), both additive.
@@ -45,6 +46,7 @@ import {
   type Entry,
   type WaitlistKv,
 } from "./list";
+import { appCors, joinSignups, noticeSignups, SIGNUP_PREFIX, signupRoom } from "./signups-list";
 import {
   authorizeUrl,
   exchangeCode,
@@ -142,6 +144,7 @@ export interface Env {
   OPS_SESSION_SECRET?: string;
   LOOPS_API_KEY?: string;
   LOOPS_TRANSACTIONAL_ID?: string;
+  LOOPS_SIGNUPS_ID?: string;
   MAMORU_DB?: D1Db;
   VISITS_DB?: VisitEnv["VISITS_DB"];
   VISIT_LIMIT?: VisitEnv["VISIT_LIMIT"];
@@ -169,7 +172,7 @@ function loopsReady(env: Env): boolean {
   return Boolean(env.LOOPS_API_KEY && env.LOOPS_TRANSACTIONAL_ID);
 }
 
-type NotifyInput = { email: string; honey: string };
+type NotifyInput = { email: string; honey: string; list?: string };
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -189,10 +192,11 @@ async function readNotify(request: Request): Promise<NotifyInput | null> {
   const ctype = request.headers.get("content-type") || "";
   try {
     if (ctype.includes("application/json")) {
-      const body = (await request.json()) as { email?: unknown; leave_blank?: unknown };
+      const body = (await request.json()) as { email?: unknown; leave_blank?: unknown; list?: unknown };
       return {
         email: String(body.email ?? ""),
         honey: String(body.leave_blank ?? ""),
+        list: String(body.list ?? ""),
       };
     }
     if (
@@ -219,9 +223,10 @@ async function readNotify(request: Request): Promise<NotifyInput | null> {
 async function deliver(
   env: Env,
   email: string,
+  transactionalId = env.LOOPS_TRANSACTIONAL_ID,
+  idempotencyKey = `mamoru-welcome:${email}`,
 ): Promise<"sent" | "failed" | "unlinked"> {
   const apiKey = env.LOOPS_API_KEY;
-  const transactionalId = env.LOOPS_TRANSACTIONAL_ID;
   if (!apiKey || !transactionalId) return "unlinked";
   try {
     const res = await fetch("https://app.loops.so/api/v1/transactional", {
@@ -229,7 +234,7 @@ async function deliver(
       headers: {
         authorization: `Bearer ${apiKey}`,
         "content-type": "application/json",
-        "Idempotency-Key": `mamoru-welcome:${email}`,
+        "Idempotency-Key": idempotencyKey,
       },
       body: JSON.stringify({
         email,
@@ -309,6 +314,34 @@ function htmlPage(title: string, lines: readonly string[], status = 200): Respon
   );
 }
 
+/** The app's form (otto/mamoru#667): its own list, no welcome note, one answer whether or not the address was there. */
+async function handleSignupsNotify(request: Request, env: Env, input: NotifyInput): Promise<Response> {
+  if (input.honey.trim()) return json({ ok: true });
+  const email = normalizeEmail(input.email);
+  if (!email) return json({ ok: false, error: "Invalid email" }, 400);
+  if (!env.WAITLIST) {
+    console.error("waitlist_unbound");
+    return json({ ok: false, error: NOTIFY_COPY.failed }, 503);
+  }
+  if (await bumpedLimit(env.WAITLIST, "rls", clientIp(request), 8)) return json({ ok: false, error: "Try again later" }, 429);
+  try {
+    await joinSignups(env.WAITLIST, email);
+  } catch {
+    console.error("waitlist_write_failed");
+    return json({ ok: false, error: NOTIFY_COPY.failed }, 503);
+  }
+  return json({ ok: true });
+}
+
+/** `/api/notify`, readable from the app's two hosts and from nowhere else. */
+async function notifyRoute(request: Request, env: Env, ctx?: Background): Promise<Response> {
+  const cors = appCors(request);
+  if (request.method === "OPTIONS" && cors) return new Response(null, { status: 204, headers: cors });
+  const response = await handleNotify(request, env, ctx);
+  for (const [name, value] of Object.entries(cors ?? {})) response.headers.set(name, value);
+  return response;
+}
+
 async function handleNotify(request: Request, env: Env, ctx?: Background): Promise<Response> {
   if (request.method !== "POST") {
     return json({ ok: false, error: "Method not allowed" }, 405);
@@ -320,6 +353,7 @@ async function handleNotify(request: Request, env: Env, ctx?: Background): Promi
       ? htmlPage("Mamoru", ["That did not come through."])
       : json({ ok: false, error: "Invalid JSON" }, 400);
   }
+  if (input.list === "signups") return handleSignupsNotify(request, env, input);
   if (input.honey.trim()) {
     return wantsHtml ? htmlPage("Mamoru", [NOTIFY_COPY.new]) : json({ ok: true });
   }
@@ -700,8 +734,13 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
     if (!env.WAITLIST) {
       return mailsSection({ entries: [], truncated: false, csrf: session.csrf, flash: notice, mailReady: false, connected: false });
     }
-    const { entries, truncated } = await listEntries(env.WAITLIST);
-    return mailsSection({ entries, truncated, csrf: session.csrf, flash: notice, mailReady: loopsReady(env) });
+    const [{ entries, truncated }, signups, room] = await Promise.all([
+      listEntries(env.WAITLIST),
+      listEntries(env.WAITLIST, 500, SIGNUP_PREFIX),
+      signupRoom(env.MAMORU_DB),
+    ]);
+    const notices = Boolean(env.LOOPS_API_KEY && env.LOOPS_SIGNUPS_ID);
+    return mailsSection({ entries, truncated, csrf: session.csrf, flash: notice, mailReady: loopsReady(env), signups: { ...signups, room, notices } });
   };
 
   const form = request.method === "POST" ? await request.formData().catch(() => null) : null;
@@ -1144,7 +1183,8 @@ async function handleOps(request: Request, env: Env, ctx?: Background): Promise<
     if (!csrfOk) return refuse("/ops/mails", () => mailsView("bad"));
     if (!env.WAITLIST) return respond(await mailsView(""));
     const email = normalizeEmail(String(form?.get("email") ?? ""));
-    if (email) await deleteEntry(env.WAITLIST, email);
+    if (email && form?.get("list") === "signups") await deleteEntry(env.WAITLIST, email, SIGNUP_PREFIX);
+    else if (email) await deleteEntry(env.WAITLIST, email);
     return settle("/ops/mails", "removed", () => mailsView("removed"));
   }
 
@@ -1425,8 +1465,21 @@ export default {
         if (!outcome.ok && outcome.reason !== "no-db") console.error("metrics_capture_failed", outcome.reason);
       }),
     );
+    if (event.cron === "0 * * * *") ctx.waitUntil(tellSignups(env));
   },
 };
+
+/** otto/mamoru#667: while sign-ups are open, whoever waits for them hears about it, once. Off until the template exists. */
+async function tellSignups(env: Env): Promise<void> {
+  const template = env.LOOPS_SIGNUPS_ID;
+  if (!env.WAITLIST || !env.LOOPS_API_KEY || !template) return;
+  try {
+    const done = await noticeSignups(env.WAITLIST, await signupRoom(env.MAMORU_DB), (email, at) => deliver(env, email, template, `mamoru-signups:${email}:${at}`));
+    if (done.sent || done.failed) console.log("signups_notice", done.sent, done.failed);
+  } catch {
+    console.error("signups_notice_failed");
+  }
+}
 
 async function dispatch(request: Request, env: Env, ctx?: Background): Promise<Response> {
     const url = new URL(request.url);
@@ -1463,7 +1516,7 @@ async function dispatch(request: Request, env: Env, ctx?: Background): Promise<R
       return handleOps(request, env, ctx);
     }
 
-    if (path === "/api/notify") return handleNotify(request, env, ctx);
+    if (path === "/api/notify") return notifyRoute(request, env, ctx);
 
     if (path === "/api/exp/event") return handleExpEvent(request, env, ctx);
 

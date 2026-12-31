@@ -30,9 +30,9 @@ export interface WaitlistKv {
 
 const PREFIX = "e:";
 
-export async function emailKey(email: string): Promise<string> {
+export async function emailKey(email: string, prefix = PREFIX): Promise<string> {
   const hex = await sha256Hex(email);
-  return `${PREFIX}${hex.slice(0, 32)}`;
+  return `${prefix}${hex.slice(0, 32)}`;
 }
 
 export function parseEntry(raw: string | null): Entry | null {
@@ -59,16 +59,17 @@ export function parseEntry(raw: string | null): Entry | null {
 export async function readEntry(
   kv: WaitlistKv,
   email: string,
+  prefix = PREFIX,
 ): Promise<Entry | null> {
-  return parseEntry(await kv.get(await emailKey(email)));
+  return parseEntry(await kv.get(await emailKey(email, prefix)));
 }
 
-export async function writeEntry(kv: WaitlistKv, entry: Entry): Promise<void> {
-  await kv.put(await emailKey(entry.email), JSON.stringify(entry));
+export async function writeEntry(kv: WaitlistKv, entry: Entry, prefix = PREFIX): Promise<void> {
+  await kv.put(await emailKey(entry.email, prefix), JSON.stringify(entry));
 }
 
-export async function deleteEntry(kv: WaitlistKv, email: string): Promise<void> {
-  await kv.delete(await emailKey(email));
+export async function deleteEntry(kv: WaitlistKv, email: string, prefix = PREFIX): Promise<void> {
+  await kv.delete(await emailKey(email, prefix));
 }
 
 /** Hashed counters only. The address list is a different prefix. */
@@ -86,7 +87,7 @@ export async function bumpedLimit(
   return false;
 }
 
-export async function listEntries(kv: WaitlistKv, cap = 500): Promise<{
+export async function listEntries(kv: WaitlistKv, cap = 500, prefix = PREFIX): Promise<{
   entries: Entry[];
   truncated: boolean;
 }> {
@@ -94,7 +95,7 @@ export async function listEntries(kv: WaitlistKv, cap = 500): Promise<{
   let cursor: string | undefined;
   let truncated = false;
   do {
-    const page = await kv.list({ prefix: PREFIX, cursor, limit: 100 });
+    const page = await kv.list({ prefix, cursor, limit: 100 });
     for (const key of page.keys) {
       if (entries.length >= cap) {
         truncated = true;

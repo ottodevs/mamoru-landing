@@ -7,7 +7,7 @@
  * registry's own description.
  */
 
-export type OpsFlagName = "yield_ledger";
+export type OpsFlagName = "yield_ledger" | "signups_gate" | "signups_closed";
 
 export interface OpsFlagDef {
   label: string;
@@ -19,6 +19,15 @@ export const OPS_FLAGS: Record<OpsFlagName, OpsFlagDef> = {
     label: "Yield ledger",
     description:
       "The operator reads every Safe every 30 s and the app Worker stores daily rows per account and position. Costs roughly 3–5k RPC CU/h.",
+  },
+  signups_gate: {
+    label: "Sign-ups close when the relayer is short",
+    description:
+      "While the Base relayer cannot pay for two new accounts, the app says that sign-ups are closed and takes an email. They open again by themselves. Accounts that exist are not affected.",
+  },
+  signups_closed: {
+    label: "Sign-ups closed",
+    description: "No new accounts, whatever the relayer has. The app says so and takes an email. Accounts that exist are not affected.",
   },
 };
 
