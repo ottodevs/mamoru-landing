@@ -2,12 +2,18 @@
  * Who wants to know when sign-ups open again (otto/mamoru#667).
  * The app asks for the address on its first screen while no account can be opened, and sends it straight here: the
  * app Worker and its database never see it. Kept beside the landing list under its own prefix, without a welcome note.
- * One email when they open; then the address is deleted.
+ * One email when they open; then the address is deleted. What is left for a week is a mark under its hash, so that nobody
+ * can have the same person written to again and again by posting the address after each email.
  */
 import type { D1Db } from "./d1-infra";
-import { deleteEntry, listEntries, readEntry, writeEntry, type WaitlistKv } from "./list";
+import { deleteEntry, emailKey, listEntries, readEntry, writeEntry, type WaitlistKv } from "./list";
 
 export const SIGNUP_PREFIX = "s:";
+/** `sn:<hash>` → when the entry that was written to had joined. No address. */
+const NOTICED_PREFIX = "sn:";
+const NOTICED_TTL_S = 7 * 24 * 3600;
+/** How many were written to in the last day, by run: `[{ at, n }]`. */
+const RECENT_KEY = "signups:recent";
 
 /** The app's hosts: the only other origins that may post an address here. */
 const APP_ORIGINS: readonly string[] = ["https://app.mamoru.lol", "https://beta.mamoru.lol"];
@@ -37,6 +43,7 @@ const SIGNUPS_KEPT = 2n;
 const FIGURES_FRESH_MS = 30 * 60_000;
 
 export type SignupRoom =
+  /** `room`: accounts it can pay for beyond the ones kept. 0 is open in the app, with nobody else to invite. */
   | { state: "open"; room: number }
   | { state: "short" }
   | { state: "closed" }
@@ -65,41 +72,72 @@ export async function signupRoom(db: D1Db | undefined, now = new Date()): Promis
     const wei = payload?.operator?.relayer?.balanceWei;
     if (typeof wei !== "string" || !/^\d+$/.test(wei)) return { state: "unknown" };
     const room = BigInt(wei) / SIGNUP_GAS_WEI - SIGNUPS_KEPT;
-    return room > 0n ? { state: "open", room: Number(room > 1000n ? 1000n : room) } : { state: "short" };
+    return room >= 0n ? { state: "open", room: Number(room > 1000n ? 1000n : room) } : { state: "short" };
   } catch {
     console.error("signup_room_unread");
     return { state: "unknown" };
   }
 }
 
-/** One run writes to this many at most, and never to more people than there is room for. */
+/** One run writes to this many at most, and one day to no more people than there is room for. */
 export const NOTICE_BATCH = 25;
-const RETRY_MS = 24 * 3600_000;
+const DAY_MS = 24 * 3600_000;
+/** A refused address is tried once a day, this many times, and then forgotten. */
+export const NOTICE_TRIES = 3;
 
 export type Send = (email: string, joinedAt: string) => Promise<"sent" | "failed" | "unlinked">;
 
+type Run = { at: string; n: number };
+
+/** The runs of the last day. Who was invited may not have come yet, so the relayer's balance does not show them. */
+async function recentRuns(kv: WaitlistKv, now: Date): Promise<Run[]> {
+  try {
+    const runs = JSON.parse((await kv.get(RECENT_KEY)) ?? "[]") as Run[];
+    return runs.filter((r) => now.getTime() - Date.parse(r.at) < DAY_MS && Number.isInteger(r.n));
+  } catch {
+    return [];
+  }
+}
+
+/** The idempotency key of one person's email: under Loops' 100 characters whatever the address, and without it. */
+export const noticeKey = async (email: string, joinedAt: string) => `mamoru-signups:${await emailKey(email, "")}:${joinedAt}`;
+
 /**
- * The hourly run: while sign-ups are open, the ones who have waited longest get their one email and leave the list. A
- * refused email stays, marked, and is tried again a day later.
+ * The hourly run: while sign-ups are open, the ones who have waited longest get their one email and leave the list.
+ * An address written to in the last week waits on the list for that week to end.
  */
 export async function noticeSignups(kv: WaitlistKv, room: SignupRoom, send: Send, now = new Date()): Promise<{ sent: number; failed: number }> {
   const out = { sent: 0, failed: 0 };
   if (room.state !== "open") return out;
+  const runs = await recentRuns(kv, now);
+  let left = Math.min(NOTICE_BATCH, room.room - runs.reduce((n, r) => n + r.n, 0));
+  if (left <= 0) return out;
   const { entries } = await listEntries(kv, 500, SIGNUP_PREFIX);
-  const due = entries
-    .filter((e) => !(e.note === "failed" && now.getTime() - Date.parse(e.noteAt ?? "") < RETRY_MS))
-    .reverse()
-    .slice(0, Math.min(NOTICE_BATCH, room.room));
-  for (const entry of due) {
+  for (const entry of entries.reverse()) {
+    if (left <= 0) break;
+    if (entry.note === "failed" && now.getTime() - Date.parse(entry.noteAt ?? "") < DAY_MS) continue;
+    const mark = await emailKey(entry.email, NOTICED_PREFIX);
+    const noticed = await kv.get(mark);
+    if (noticed !== null) {
+      // The same wait as the one already answered: its delete failed. Another one: too soon to write again.
+      if (noticed === entry.at) await deleteEntry(kv, entry.email, SIGNUP_PREFIX);
+      continue;
+    }
     const result = await send(entry.email, entry.at);
     if (result === "unlinked") return out;
+    left -= 1;
     if (result === "sent") {
       out.sent += 1;
+      await kv.put(mark, entry.at, { expirationTtl: NOTICED_TTL_S });
+      // Written at each email, not at the end: a run that dies halfway has still counted the ones it wrote to.
+      await kv.put(RECENT_KEY, JSON.stringify([...runs, { at: now.toISOString(), n: out.sent }]), { expirationTtl: 2 * 24 * 3600 });
       await deleteEntry(kv, entry.email, SIGNUP_PREFIX);
-    } else {
-      out.failed += 1;
-      await writeEntry(kv, { ...entry, note: "failed", noteAt: now.toISOString() }, SIGNUP_PREFIX);
+      continue;
     }
+    out.failed += 1;
+    const tries = (entry.tries ?? 0) + 1;
+    if (tries >= NOTICE_TRIES) await deleteEntry(kv, entry.email, SIGNUP_PREFIX);
+    else await writeEntry(kv, { ...entry, note: "failed", noteAt: now.toISOString(), tries }, SIGNUP_PREFIX);
   }
   return out;
 }

@@ -46,7 +46,7 @@ import {
   type Entry,
   type WaitlistKv,
 } from "./list";
-import { appCors, joinSignups, noticeSignups, SIGNUP_PREFIX, signupRoom } from "./signups-list";
+import { appCors, joinSignups, noticeKey, noticeSignups, SIGNUP_PREFIX, signupRoom } from "./signups-list";
 import {
   authorizeUrl,
   exchangeCode,
@@ -1474,7 +1474,7 @@ async function tellSignups(env: Env): Promise<void> {
   const template = env.LOOPS_SIGNUPS_ID;
   if (!env.WAITLIST || !env.LOOPS_API_KEY || !template) return;
   try {
-    const done = await noticeSignups(env.WAITLIST, await signupRoom(env.MAMORU_DB), (email, at) => deliver(env, email, template, `mamoru-signups:${email}:${at}`));
+    const done = await noticeSignups(env.WAITLIST, await signupRoom(env.MAMORU_DB), async (email, at) => deliver(env, email, template, await noticeKey(email, at)));
     if (done.sent || done.failed) console.log("signups_notice", done.sent, done.failed);
   } catch {
     console.error("signups_notice_failed");

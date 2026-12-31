@@ -7,6 +7,8 @@ export type Entry = {
   at: string;
   note: NoteState;
   noteAt?: string;
+  /** Refused emails so far. Only the sign-ups list counts them. */
+  tries?: number;
 };
 
 export interface WaitlistKv {
@@ -50,6 +52,7 @@ export function parseEntry(raw: string | null): Entry | null {
       at: data.at,
       note,
       noteAt: typeof data.noteAt === "string" ? data.noteAt : undefined,
+      ...(typeof data.tries === "number" ? { tries: data.tries } : {}),
     };
   } catch {
     return null;
