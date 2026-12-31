@@ -19,7 +19,7 @@ import { declinesTracking, isBot } from "./exp-visitor";
 import { utcDay } from "./metrics-math";
 
 const SITE = "mamoru.lol";
-const PAGES = new Set(["/", "/deck", "/privacy", "/risks", "/terms"]);
+const PAGES = new Set(["/", "/deck", "/privacy", "/risks", "/terms", "/updates"]);
 export const MAX_VIEWS_PER_DAY = 20_000;
 export const MAX_SOURCES_PER_DAY = 200;
 const MAX_BODY = 500;

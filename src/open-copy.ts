@@ -161,6 +161,7 @@ export const OPEN_COPY = {
     x: { handle: "@entermamoru", href: "https://x.com/entermamoru" },
     licence: "Open source · MIT",
     legal: [
+      { label: "Updates", href: "/updates" },
       { label: "Terms", href: "/terms" },
       { label: "Privacy", href: "/privacy" },
       { label: "Risks", href: "/risks" },
