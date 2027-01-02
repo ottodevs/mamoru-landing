@@ -12,7 +12,7 @@ export const SPLITS: Split[] = ["asset", "chain", "strategy"];
 const COLOURS: Record<string, string> = {
   USDC: "#2f5d50", cbBTC: "#c08a3e", WETH: "#5b7a99",
   Base: "#2f5d50", Monad: "#5b7a99",
-  "Vaults/Pools only": "#2f5d50", "Vaults + Spot": "#c08a3e", "Spot only": "#5b7a99",
+  "Vaults/Pools only": "#2f5d50", "Vaults + Held": "#c08a3e", "Held only": "#5b7a99",
 };
 export const YIELD_COLOUR = "#2f5d50";
 export const PRICE_COLOUR = "#c08a3e";
@@ -27,13 +27,13 @@ export const HOLDINGS: Holding[] = [
   h("Vaults/Pools only", "yield", "cbBTC", "Base", 600),
   h("Vaults/Pools only", "yield", "WETH", "Base", 400),
   h("Vaults/Pools only", "idle", "USDC", "Base", 420),
-  h("Vaults + Spot", "yield", "USDC", "Base", 2730, 2730),
-  h("Vaults + Spot", "spot", "cbBTC", "Base", 1170),
-  h("Vaults + Spot", "idle", "USDC", "Base", 160),
-  h("Spot only", "spot", "cbBTC", "Base", 700),
-  h("Spot only", "spot", "WETH", "Base", 400),
+  h("Vaults + Held", "yield", "USDC", "Base", 2730, 2730),
+  h("Vaults + Held", "spot", "cbBTC", "Base", 1170),
+  h("Vaults + Held", "idle", "USDC", "Base", 160),
+  h("Held only", "spot", "cbBTC", "Base", 700),
+  h("Held only", "spot", "WETH", "Base", 400),
 ];
-const ORDER = ["USDC", "cbBTC", "WETH", "Base", "Monad", "Vaults/Pools only", "Vaults + Spot", "Spot only"];
+const ORDER = ["USDC", "cbBTC", "WETH", "Base", "Monad", "Vaults/Pools only", "Vaults + Held", "Held only"];
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const inTab = (tab: Tab) => HOLDINGS.filter((x) => tab === "global" || x.place === tab);
 export const totalOf = (tab: Tab) => sum(inTab(tab).map((x) => x.usd));

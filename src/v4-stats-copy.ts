@@ -10,7 +10,7 @@ export const STATS_COPY = {
   updated: "Updated today, 14:31 UTC",
   example: "Example figures",
   tabsLabel: "View",
-  tabs: { global: "Global", yield: "Yield", spot: "Spot" } satisfies Record<Tab, string>,
+  tabs: { global: "Global", yield: "Yield", spot: "Held" } satisfies Record<Tab, string>,
 
   value: "Total value",
   valueTip: {
@@ -30,7 +30,8 @@ export const STATS_COPY = {
   splitLabel: "Split",
   splits: { asset: "By asset", chain: "By chain", strategy: "By strategy" } satisfies Record<Split, string>,
 
-  pnl: "Total PnL",
+  // Brais, 2 Jan: the app says Held and Result on every tab, not Spot and PnL.
+  pnl: "Total result",
   pnlTip: {
     global: "What all accounts have gained or lost since launch: yield plus price changes, realized and unrealized. Deposits and withdrawals do not count.",
     yield: "What the money in pools and vaults has gained or lost since launch: yield, plus the price changes of the assets inside the pools. Deposits and withdrawals do not count.",
@@ -40,7 +41,7 @@ export const STATS_COPY = {
   dayTip: "Gained or lost in the last 24 hours, from yield and prices. Deposits and withdrawals do not count.",
   // Brais, 2 Jan: the rate is the vaults' alone, and says so.
   apr: "Vault APR (30d avg)",
-  aprTip: "Interest earned over the last 30 days by the money in lending vaults, as a yearly rate. Pool fees are not in this rate: they count in Yield and in Total PnL.",
+  aprTip: "Interest earned over the last 30 days by the money in lending vaults, as a yearly rate. Pool fees are not in this rate: they count in Yield and in Total result.",
   aprOn: (usd: string) => `On ${usd} in vaults`,
 
   valueChartTip: "Value at each day's close, UTC. Deposits and withdrawals are part of it.",
