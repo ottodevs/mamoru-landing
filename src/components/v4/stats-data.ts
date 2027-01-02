@@ -17,16 +17,17 @@ const COLOURS: Record<string, string> = {
 export const YIELD_COLOUR = "#2f5d50";
 export const PRICE_COLOUR = "#c08a3e";
 
-type Holding = { strategy: string; place: "yield" | "spot" | "idle"; asset: string; chain: string; usd: number };
-const h = (strategy: string, place: Holding["place"], asset: string, chain: string, usd: number): Holding => ({ strategy, place, asset, chain, usd });
+type Holding = { strategy: string; place: "yield" | "spot" | "idle"; asset: string; chain: string; usd: number; vault: number };
+/** `vault`: how much of it is in lending vaults; the rest of a yield holding is in pools. */
+const h = (strategy: string, place: Holding["place"], asset: string, chain: string, usd: number, vault = 0): Holding => ({ strategy, place, asset, chain, usd, vault });
 /** Who holds what now. The strategy groups exclude each other: an account is in one of them. */
 export const HOLDINGS: Holding[] = [
-  h("Vaults/Pools only", "yield", "USDC", "Base", 5550),
-  h("Vaults/Pools only", "yield", "USDC", "Monad", 350),
+  h("Vaults/Pools only", "yield", "USDC", "Base", 5550, 4550),
+  h("Vaults/Pools only", "yield", "USDC", "Monad", 350, 350),
   h("Vaults/Pools only", "yield", "cbBTC", "Base", 600),
   h("Vaults/Pools only", "yield", "WETH", "Base", 400),
   h("Vaults/Pools only", "idle", "USDC", "Base", 420),
-  h("Vaults + Spot", "yield", "USDC", "Base", 2730),
+  h("Vaults + Spot", "yield", "USDC", "Base", 2730, 2730),
   h("Vaults + Spot", "spot", "cbBTC", "Base", 1170),
   h("Vaults + Spot", "idle", "USDC", "Base", 160),
   h("Spot only", "spot", "cbBTC", "Base", 700),
@@ -36,6 +37,10 @@ const ORDER = ["USDC", "cbBTC", "WETH", "Base", "Monad", "Vaults/Pools only", "V
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const inTab = (tab: Tab) => HOLDINGS.filter((x) => tab === "global" || x.place === tab);
 export const totalOf = (tab: Tab) => sum(inTab(tab).map((x) => x.usd));
+/** What is in lending vaults, the only money with an APR. */
+export const inVaults = () => sum(HOLDINGS.map((x) => x.vault));
+/** Everything but idle USDC. */
+export const moneyWorking = () => ((totalOf("yield") + totalOf("spot")) / totalOf("global")) * 100;
 
 export type Slice = { key: string; usd: number; pct: number; colour: string };
 /** One split of a tab's value. Whole percentages that always sum to 100 (largest remainder). */
@@ -138,8 +143,19 @@ export function dayOf(tab: Tab): Money & { pct: number } {
   const m = money(t.yield + y.yield * (1 - OPEN), t.price + y.price * (1 - OPEN));
   return { ...m, pct: (m.net / (t.value - m.net)) * 100 };
 }
-/** Yield of the last 30 closed days over the money in pools and vaults on those days, as a yearly rate. */
-export function yieldApr(): number {
-  const days = seriesOf("yield").slice(-31, -1);
-  return (sum(days.map((d) => d.yield)) / sum(days.map((d) => d.value))) * 365 * 100;
+/** The vaults' interest, day by day: their part of the yield money, near 4.4% a year. The pools' fees are the rest of the yield. */
+const vaultDays = () => {
+  const part = inVaults() / totalOf("yield");
+  const days = seriesOf("yield");
+  return days.map((d, i) => {
+    const capital = (days[i - 1]?.value ?? 0) * part;
+    return { capital, interest: cents((capital * 0.044 * (0.94 + 0.12 * (swing[i]! - 0.55))) / 365) / 100 };
+  });
+};
+/** Interest of the last 30 closed days over the money in vaults on those days, as a yearly rate. */
+export function vaultApr(): number {
+  const days = vaultDays().slice(-31, -1);
+  return (sum(days.map((d) => d.interest)) / sum(days.map((d) => d.capital))) * 365 * 100;
 }
+/** The pools' fees of a day: never below zero, or the vaults would be paying more than all the yield. */
+export const poolFees = () => seriesOf("yield").map((d, i) => d.yield - vaultDays()[i]!.interest);

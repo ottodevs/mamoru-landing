@@ -19,7 +19,8 @@ export const STATS_COPY = {
     spot: "Value of the digital assets accounts hold directly, outside pools and vaults. It moves with their price.",
   } satisfies Record<Tab, string>,
   working: "Money working",
-  workingTip: "Share of the total value placed in liquidity pools and lending vaults right now. The rest is digital assets some accounts hold, or idle.",
+  // Brais, 2 Jan: digital assets held count as working. Only USDC standing still does not.
+  workingTip: "Share of the total value placed in pools, vaults and digital assets right now. The rest is idle USDC: new deposits in progress, or waiting for pool depth or limits.",
   share: "Share of total value",
   shareTip: {
     yield: "How much of the value of every account sits in pools and vaults.",
@@ -37,9 +38,10 @@ export const STATS_COPY = {
   } satisfies Record<Tab, string>,
   day: "24h change",
   dayTip: "Gained or lost in the last 24 hours, from yield and prices. Deposits and withdrawals do not count.",
-  apr: "Yield APR (30d avg)",
-  aprTip: "Yield earned over the last 30 days by the money in pools and vaults, as a yearly rate. It leaves out digital assets held, idle money and every price change.",
-  aprOn: (usd: string) => `On ${usd} in pools and vaults`,
+  // Brais, 2 Jan: the rate is the vaults' alone, and says so.
+  apr: "Vault APR (30d avg)",
+  aprTip: "Interest earned over the last 30 days by the money in lending vaults, as a yearly rate. Pool fees are not in this rate: they count in Yield and in Total PnL.",
+  aprOn: (usd: string) => `On ${usd} in vaults`,
 
   valueChartTip: "Value at each day's close, UTC. Deposits and withdrawals are part of it.",
   daily: "Daily performance",

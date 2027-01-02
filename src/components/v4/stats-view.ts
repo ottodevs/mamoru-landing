@@ -1,6 +1,6 @@
 /** The Stats mockup's blocks as HTML, drawn once at build (Global) and again in the browser when a tab or a split changes. */
 import { STATS_COPY as C } from "../../v4-stats-copy";
-import { ACCOUNTS, dayOf, pnlOf, splitOf, totalOf, yieldApr, type Money, type Split, type Tab } from "./stats-data";
+import { ACCOUNTS, dayOf, pnlOf, splitOf, totalOf, vaultApr, inVaults, moneyWorking, type Money, type Split, type Tab } from "./stats-data";
 
 const dollars = (v: number, d: number) => `$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
 export const usd = (v: number) => dollars(v, Math.abs(v) >= 100 ? 0 : 2);
@@ -18,7 +18,7 @@ export const label = (text: string, tip: string) => {
 
 export function hero(tab: Tab): string {
   const total = totalOf(tab);
-  const share = Math.round(((tab === "global" ? totalOf("yield") : total) / totalOf("global")) * 100);
+  const share = Math.round(tab === "global" ? moneyWorking() : (total / totalOf("global")) * 100);
   return `<div><p class="st-lab">${label(C.value, C.valueTip[tab])}</p><p class="st-big">${usd(total)}</p></div>
 <div class="st-side"><p class="st-lab">${tab === "global" ? label(C.working, C.workingTip) : label(C.share, C.shareTip[tab])}</p><p class="st-wv">${share}%</p></div>`;
 }
@@ -44,8 +44,8 @@ export function performance(tab: Tab): string {
   return [
     fig(label(C.pnl, C.pnlTip[tab]), signed(all.net), parts(tab, all), tone(all.net)),
     fig(label(C.day, C.dayTip), signed(day.net), [pct, parts(tab, day)].filter(Boolean).join(" · "), tone(day.net)),
-    // A rate belongs to yield only: Spot has no APR.
-    tab === "spot" ? "" : fig(label(C.apr, C.aprTip), `${yieldApr().toFixed(1)}%`, C.aprOn(usd(totalOf("yield")))),
+    // The rate is the vaults' alone: Spot has no APR.
+    tab === "spot" ? "" : fig(label(C.apr, C.aprTip), `${vaultApr().toFixed(1)}%`, C.aprOn(usd(inVaults()))),
   ].join("");
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { SPLITS, TABS, dayOf, pnlOf, seriesOf, splitOf, totalOf } from "../src/components/v4/stats-data";
+import { HOLDINGS, SPLITS, TABS, dayOf, inVaults, moneyWorking, pnlOf, poolFees, seriesOf, splitOf, totalOf, vaultApr } from "../src/components/v4/stats-data";
 
 const c = (v: number) => Math.round(v * 100);
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
@@ -26,4 +26,16 @@ test("the chart ends at the total, and Spot earns no yield", () => {
   for (const tab of TABS) expect(seriesOf(tab).at(-1)!.value).toBe(totalOf(tab));
   expect(pnlOf("spot").yield).toBe(0);
   expect(dayOf("spot").yield).toBe(0);
+});
+
+test("the APR is the vaults' alone, and the rest of the yield is the pools' fees", () => {
+  expect(inVaults()).toBeLessThan(totalOf("yield"));
+  expect(vaultApr()).toBeGreaterThan(4);
+  expect(vaultApr()).toBeLessThan(5);
+  for (const fee of poolFees().slice(1, -1)) expect(fee).toBeGreaterThanOrEqual(0);
+});
+
+test("only idle USDC is not working", () => {
+  const idle = sum(HOLDINGS.filter((h) => h.place === "idle").map((h) => h.usd));
+  expect(moneyWorking()).toBeCloseTo(100 - (idle / totalOf("global")) * 100, 9);
 });
